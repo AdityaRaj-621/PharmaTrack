@@ -1,7 +1,12 @@
 
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route , Outlet} from "react-router-dom";
+
+import { AuthProvider } from "./context/AuthContext";
+import ProtectedRoute from "./components/ProtectedRoute";
 
 import MainLayout from "./components/layout/MainLayout";
+
+import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Medicines from "./pages/Medicines";
 import Inventory from "./pages/Inventory";
@@ -12,19 +17,35 @@ import Settings from "./pages/Settings";
 
 function App() {
   return (
-    <BrowserRouter>
-      <MainLayout title="Dashboard">
+    <AuthProvider>
+      <BrowserRouter>
         <Routes>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/medicines" element={<Medicines />} />
-          <Route path="/inventory" element={<Inventory />} />
-          <Route path="/suppliers" element={<Suppliers />} />
-          <Route path="/returns" element={<Returns />} />
-          <Route path="/staff" element={<Staff />} />
-          <Route path="/settings" element={<Settings />} />
+
+          {/* Public route */}
+          <Route path="/login" element={<Login />} />
+
+          {/* Protected routes */}
+          <Route element={<ProtectedRoute />}>
+            <Route
+              element={
+                <MainLayout title="Dashboard">
+                  <Outlet />
+                </MainLayout>
+              }
+            >
+              <Route path="/" element={<Dashboard />} />
+              <Route path="/medicines" element={<Medicines />} />
+              <Route path="/inventory" element={<Inventory />} />
+              <Route path="/suppliers" element={<Suppliers />} />
+              <Route path="/returns" element={<Returns />} />
+              <Route path="/staff" element={<Staff />} />
+              <Route path="/settings" element={<Settings />} />
+            </Route>
+          </Route>
+
         </Routes>
-      </MainLayout>
-    </BrowserRouter>
+      </BrowserRouter>
+    </AuthProvider>
   );
 }
 

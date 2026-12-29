@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 
 import {
   Search,
@@ -16,49 +16,72 @@ import {
   Building2,
 } from "lucide-react";
 
+import axiosInstance from "../api/axiosInstance";
+
+// Initial form values
+const initialForm = {
+  name: "",
+  contact_person: "",
+  phone_number: "",
+  email: "",
+  address: "",
+};
+
+// Normalize API list responses
+function getListData(data) {
+  if (Array.isArray(data)) {
+    return data;
+  }
+
+  if (Array.isArray(data?.results)) {
+    return data.results;
+  }
+
+  throw new Error("Unexpected suppliers API response.");
+}
+
+// API error handler
+function getApiErrorMessage(error, fallback) {
+  const data = error.response?.data;
+
+  if (!data) {
+    return fallback;
+  }
+
+  if (typeof data === "string") {
+    return data;
+  }
+
+  if (data.detail) {
+    return data.detail;
+  }
+
+  if (typeof data === "object") {
+    return Object.entries(data)
+      .map(([field, messages]) => {
+        const message = Array.isArray(messages)
+          ? messages.join(" ")
+          : messages;
+
+        return `${field}: ${message}`;
+      })
+      .join(" ");
+  }
+
+  return fallback;
+}
 
 function Suppliers() {
+  // Backend data
+  const [suppliers, setSuppliers] = useState([]);
 
-  // Initial supplier data
-  const [suppliers, setSuppliers] = useState([
-    {
-      id: 1,
-      name: "ABC Pharmaceuticals",
-      contactPerson: "Rahul Sharma",
-      phone: "9876543210",
-      email: "abc@example.com",
-      address: "Patna, Bihar",
-      status: "Active",
-    },
-    {
-      id: 2,
-      name: "MedPlus Distributors",
-      contactPerson: "Amit Kumar",
-      phone: "9876543211",
-      email: "medplus@example.com",
-      address: "Kochi, Kerala",
-      status: "Active",
-    },
-    {
-      id: 3,
-      name: "HealthCare Supplies",
-      contactPerson: "Priya Singh",
-      phone: "9876543212",
-      email: "healthcare@example.com",
-      address: "Delhi, India",
-      status: "Active",
-    },
-    {
-      id: 4,
-      name: "Wellness Pharma",
-      contactPerson: "Ankit Verma",
-      phone: "9876543213",
-      email: "wellness@example.com",
-      address: "Mumbai, Maharashtra",
-      status: "Inactive",
-    },
-  ]);
+  // Loading states
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
 
+  // Page error
+  const [pageError, setPageError] = useState("");
 
   // Modal states
   const [showModal, setShowModal] = useState(false);
@@ -72,54 +95,86 @@ function Suppliers() {
   // Form error
   const [formError, setFormError] = useState("");
 
-
-  // Initial form values
-  const initialForm = {
-    name: "",
-    contactPerson: "",
-    phone: "",
-    email: "",
-    address: "",
-    status: "Active",
-  };
-
+  // Form data
   const [formData, setFormData] = useState(initialForm);
 
+  // --------------------------------
+  // Fetch Suppliers
+  // --------------------------------
 
+  const fetchSuppliers = useCallback(async (showLoader = true) => {
+    try {
+      if (showLoader) {
+        setLoading(true);
+      }
+
+      setPageError("");
+
+      const response = await axiosInstance.get("suppliers/");
+
+      setSuppliers(getListData(response.data));
+    } catch (error) {
+      console.error("Fetch Suppliers Error:", error);
+
+      setPageError(
+        getApiErrorMessage(
+          error,
+          "Unable to load suppliers."
+        )
+      );
+    } finally {
+      if (showLoader) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchSuppliers();
+  }, [fetchSuppliers]);
+
+  // --------------------------------
   // Statistics
+  // --------------------------------
+
   const totalSuppliers = suppliers.length;
 
-  const activeSuppliers = suppliers.filter(
-    (supplier) => supplier.status === "Active"
+  const emailSuppliers = suppliers.filter(
+    (supplier) => supplier.email
   ).length;
 
-  const inactiveSuppliers = suppliers.filter(
-    (supplier) => supplier.status === "Inactive"
-  ).length;
+  const noEmailSuppliers = totalSuppliers - emailSuppliers;
 
+  // --------------------------------
+  // Search and Filter
+  // --------------------------------
 
-  // Search and filter suppliers
   const filteredSuppliers = suppliers.filter((supplier) => {
-
     const search = searchTerm.toLowerCase();
 
     const matchesSearch =
       supplier.name.toLowerCase().includes(search) ||
-      supplier.contactPerson.toLowerCase().includes(search) ||
-      supplier.email.toLowerCase().includes(search) ||
-      supplier.phone.includes(search);
+      supplier.contact_person.toLowerCase().includes(search) ||
+      (supplier.email || "").toLowerCase().includes(search) ||
+      supplier.phone_number.includes(search) ||
+      supplier.address.toLowerCase().includes(search);
 
-    const matchesFilter =
-      activeFilter === "all" ||
-      supplier.status.toLowerCase() === activeFilter;
+    let matchesFilter = true;
+
+    if (activeFilter === "with-email") {
+      matchesFilter = Boolean(supplier.email);
+    } else if (activeFilter === "without-email") {
+      matchesFilter = !supplier.email;
+    }
 
     return matchesSearch && matchesFilter;
   });
 
+  // --------------------------------
+  // Handle Form Inputs
+  // --------------------------------
 
-  // Handle form inputs
   const handleInputChange = (e) => {
-
     const { name, value } = e.target;
 
     setFormData((previousData) => ({
@@ -130,179 +185,218 @@ function Suppliers() {
     setFormError("");
   };
 
+  // --------------------------------
+  // Reset Form
+  // --------------------------------
 
-  // Reset form
   const resetForm = () => {
-
     setFormData(initialForm);
     setEditingId(null);
     setFormError("");
   };
 
+  // --------------------------------
+  // Open Add Supplier Modal
+  // --------------------------------
 
-  // Open add supplier modal
   const handleAddSupplier = () => {
-
     resetForm();
     setShowModal(true);
   };
 
+  // --------------------------------
+  // Open Edit Supplier Modal
+  // --------------------------------
 
-  // Open edit supplier modal
   const handleEdit = (supplier) => {
-
     setFormData({
       name: supplier.name,
-      contactPerson: supplier.contactPerson,
-      phone: supplier.phone,
-      email: supplier.email,
+      contact_person: supplier.contact_person,
+      phone_number: supplier.phone_number,
+      email: supplier.email || "",
       address: supplier.address,
-      status: supplier.status,
     });
 
     setEditingId(supplier.id);
     setFormError("");
-    setShowModal(true);
     setSelectedSupplier(null);
+    setShowModal(true);
   };
 
+  // --------------------------------
+  // Save Supplier
+  // --------------------------------
 
-  // Save supplier
-  const handleSaveSupplier = (e) => {
-
+  const handleSaveSupplier = async (e) => {
     e.preventDefault();
 
     const cleanedData = {
       name: formData.name.trim(),
-      contactPerson: formData.contactPerson.trim(),
-      phone: formData.phone.trim(),
+      contact_person: formData.contact_person.trim(),
+      phone_number: formData.phone_number.trim(),
       email: formData.email.trim().toLowerCase(),
       address: formData.address.trim(),
-      status: formData.status,
     };
-
 
     // Required field validation
     if (
       !cleanedData.name ||
-      !cleanedData.contactPerson ||
-      !cleanedData.phone ||
-      !cleanedData.email ||
+      !cleanedData.contact_person ||
+      !cleanedData.phone_number ||
       !cleanedData.address
     ) {
-      setFormError("Please fill in all fields.");
+      setFormError(
+        "Please fill in all required fields."
+      );
       return;
     }
 
-
-    // Phone validation
-    if (!/^[0-9]{10}$/.test(cleanedData.phone)) {
-      setFormError("Enter a valid 10-digit phone number.");
+    // Phone length validation
+    if (cleanedData.phone_number.length > 15) {
+      setFormError(
+        "Phone number cannot exceed 15 characters."
+      );
       return;
     }
 
-
-    // Email validation
+    // Optional email validation
     if (
+      cleanedData.email &&
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanedData.email)
     ) {
       setFormError("Enter a valid email address.");
       return;
     }
 
-
-    // Duplicate email validation
+    // Frontend duplicate email check
     const duplicateEmail = suppliers.some(
       (supplier) =>
-        supplier.email.toLowerCase() === cleanedData.email &&
-        supplier.id !== editingId
+        cleanedData.email &&
+        (supplier.email || "").toLowerCase() === cleanedData.email &&
+        String(supplier.id) !== String(editingId)
     );
 
     if (duplicateEmail) {
-      setFormError("A supplier with this email already exists.");
+      setFormError(
+        "A supplier with this email already exists."
+      );
       return;
     }
 
-
-    // Duplicate phone validation
+    // Frontend duplicate phone check
     const duplicatePhone = suppliers.some(
       (supplier) =>
-        supplier.phone === cleanedData.phone &&
-        supplier.id !== editingId
+        supplier.phone_number === cleanedData.phone_number &&
+        String(supplier.id) !== String(editingId)
     );
 
     if (duplicatePhone) {
-      setFormError("A supplier with this phone number already exists.");
+      setFormError(
+        "A supplier with this phone number already exists."
+      );
       return;
     }
 
+    // Match Django serializer fields
+    const payload = {
+      ...cleanedData,
+      email: cleanedData.email || null,
+    };
 
-    // Update supplier
-    if (editingId !== null) {
+    try {
+      setSaving(true);
+      setFormError("");
 
-      setSuppliers((previousSuppliers) =>
-        previousSuppliers.map((supplier) =>
-          supplier.id === editingId
-            ? { ...cleanedData, id: editingId }
-            : supplier
-        )
-      );
-
-    } else {
+      // Update supplier
+      if (editingId !== null) {
+        await axiosInstance.patch(
+          `suppliers/${editingId}/`,
+          payload
+        );
+      }
 
       // Add supplier
-      const newSupplier = {
-        ...cleanedData,
-        id: Date.now(),
-      };
+      else {
+        await axiosInstance.post(
+          "suppliers/",
+          payload
+        );
+      }
 
-      setSuppliers((previousSuppliers) => [
-        ...previousSuppliers,
-        newSupplier,
-      ]);
+      // Refresh database records
+      await fetchSuppliers(false);
+
+      resetForm();
+      setShowModal(false);
+    } catch (error) {
+      console.error("Save Supplier Error:", error);
+
+      setFormError(
+        getApiErrorMessage(
+          error,
+          "Unable to save supplier."
+        )
+      );
+    } finally {
+      setSaving(false);
     }
-
-
-    resetForm();
-    setShowModal(false);
   };
 
+  // --------------------------------
+  // Delete Supplier
+  // --------------------------------
 
-  // Delete supplier
-  const handleDelete = (id) => {
-
+  const handleDelete = async (id) => {
     const confirmed = window.confirm(
       "Are you sure you want to delete this supplier?"
     );
 
-    if (confirmed) {
+    if (!confirmed) return;
 
-      setSuppliers((previousSuppliers) =>
-        previousSuppliers.filter(
-          (supplier) => supplier.id !== id
-        )
-      );
+    try {
+      setDeletingId(id);
+      setPageError("");
+
+      await axiosInstance.delete(`suppliers/${id}/`);
 
       if (selectedSupplier?.id === id) {
         setSelectedSupplier(null);
       }
+
+      await fetchSuppliers(false);
+    } catch (error) {
+      console.error("Delete Supplier Error:", error);
+
+      setPageError(
+        getApiErrorMessage(
+          error,
+          "Unable to delete supplier. It may be associated with existing inventory batches."
+        )
+      );
+    } finally {
+      setDeletingId(null);
     }
   };
 
+  // --------------------------------
+  // Close Form Modal
+  // --------------------------------
 
-  // Close form modal
   const handleCloseModal = () => {
+    if (saving) return;
 
     resetForm();
     setShowModal(false);
   };
 
+  // --------------------------------
+  // UI
+  // --------------------------------
 
   return (
-
     <div className="space-y-8 animate-entry">
 
-      {/* Page heading */}
+      {/* Page Heading */}
       <section className="flex flex-col md:flex-row md:items-end justify-between gap-5">
 
         <div>
@@ -329,8 +423,16 @@ function Suppliers() {
 
       </section>
 
+      {/* Page Error */}
+      {pageError && (
+        <div className="bg-red-500/5 border border-red-500/20 rounded-xl p-4">
+          <p className="text-sm text-red-400">
+            {pageError}
+          </p>
+        </div>
+      )}
 
-      {/* Statistics cards */}
+      {/* Statistics Cards */}
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
 
         <div className="glass p-5 rounded-2xl">
@@ -344,7 +446,7 @@ function Suppliers() {
           </div>
 
           <h2 className="text-3xl font-semibold mt-4">
-            {totalSuppliers}
+            {loading ? "..." : totalSuppliers}
           </h2>
 
           <p className="text-xs text-gray-500 mt-2">
@@ -353,55 +455,52 @@ function Suppliers() {
 
         </div>
 
-
         <div className="glass p-5 rounded-2xl">
 
           <div className="flex justify-between items-start">
             <p className="text-xs text-gray-500">
-              Active Suppliers
+              Email Available
             </p>
 
-            <Truck size={19} className="text-emerald-400" />
+            <Mail size={19} className="text-emerald-400" />
           </div>
 
           <h2 className="text-3xl font-semibold mt-4 text-emerald-400">
-            {activeSuppliers}
+            {loading ? "..." : emailSuppliers}
           </h2>
 
           <p className="text-xs text-gray-500 mt-2">
-            Currently active
+            Suppliers with email addresses
           </p>
 
         </div>
 
-
         <div className="glass p-5 rounded-2xl">
 
           <div className="flex justify-between items-start">
             <p className="text-xs text-gray-500">
-              Inactive Suppliers
+              Email Not Available
             </p>
 
             <Building2 size={19} className="text-orange-400" />
           </div>
 
           <h2 className="text-3xl font-semibold mt-4 text-orange-400">
-            {inactiveSuppliers}
+            {loading ? "..." : noEmailSuppliers}
           </h2>
 
           <p className="text-xs text-gray-500 mt-2">
-            Currently inactive
+            Suppliers without email addresses
           </p>
 
         </div>
 
       </section>
 
-
-      {/* Supplier directory */}
+      {/* Supplier Directory */}
       <section className="glass rounded-2xl overflow-hidden">
 
-        {/* Search and filters */}
+        {/* Search and Filters */}
         <div className="p-5 border-b border-white/10 space-y-5">
 
           <div>
@@ -413,7 +512,6 @@ function Suppliers() {
               View and manage your registered suppliers.
             </p>
           </div>
-
 
           <div className="flex flex-col sm:flex-row gap-3">
 
@@ -434,23 +532,21 @@ function Suppliers() {
 
             </div>
 
-
             <select
               value={activeFilter}
               onChange={(e) => setActiveFilter(e.target.value)}
               className="bg-[#111111] border border-white/10 rounded-xl px-4 py-3 text-sm text-gray-300 outline-none"
             >
               <option value="all">All Suppliers</option>
-              <option value="active">Active</option>
-              <option value="inactive">Inactive</option>
+              <option value="with-email">With Email</option>
+              <option value="without-email">Without Email</option>
             </select>
 
           </div>
 
         </div>
 
-
-        {/* Supplier table */}
+        {/* Supplier Table */}
         <div className="overflow-x-auto">
 
           <table className="w-full text-left min-w-max">
@@ -462,16 +558,23 @@ function Suppliers() {
                 <th className="px-6 py-4">Contact Person</th>
                 <th className="px-6 py-4">Phone</th>
                 <th className="px-6 py-4">Email</th>
-                <th className="px-6 py-4">Status</th>
+                <th className="px-6 py-4">Address</th>
                 <th className="px-6 py-4">Actions</th>
               </tr>
 
             </thead>
 
-
             <tbody className="divide-y divide-white/5">
 
-              {filteredSuppliers.length > 0 ? (
+              {loading ? (
+
+                <tr>
+                  <td colSpan="6" className="px-6 py-16 text-center text-gray-400">
+                    Loading suppliers...
+                  </td>
+                </tr>
+
+              ) : filteredSuppliers.length > 0 ? (
 
                 filteredSuppliers.map((supplier) => (
 
@@ -481,47 +584,26 @@ function Suppliers() {
                   >
 
                     <td className="px-6 py-5">
-
                       <p className="text-sm font-medium text-white">
                         {supplier.name}
                       </p>
-
-                      <p className="text-xs text-gray-500 mt-1">
-                        {supplier.address}
-                      </p>
-
                     </td>
-
 
                     <td className="px-6 py-5 text-sm text-gray-300">
-                      {supplier.contactPerson}
+                      {supplier.contact_person}
                     </td>
-
 
                     <td className="px-6 py-5 text-sm text-gray-400">
-                      {supplier.phone}
+                      {supplier.phone_number}
                     </td>
-
 
                     <td className="px-6 py-5 text-sm text-gray-400">
-                      {supplier.email}
+                      {supplier.email || "Not provided"}
                     </td>
 
-
-                    <td className="px-6 py-5">
-
-                      <span
-                        className={`px-3 py-1.5 rounded-full border text-xs ${
-                          supplier.status === "Active"
-                            ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
-                            : "bg-gray-500/10 text-gray-400 border-gray-500/20"
-                        }`}
-                      >
-                        {supplier.status}
-                      </span>
-
+                    <td className="px-6 py-5 text-sm text-gray-400">
+                      {supplier.address}
                     </td>
-
 
                     <td className="px-6 py-5">
 
@@ -535,7 +617,6 @@ function Suppliers() {
                           <Eye size={16} />
                         </button>
 
-
                         <button
                           onClick={() => handleEdit(supplier)}
                           title="Edit supplier"
@@ -544,11 +625,11 @@ function Suppliers() {
                           <Pencil size={16} />
                         </button>
 
-
                         <button
                           onClick={() => handleDelete(supplier.id)}
                           title="Delete supplier"
-                          className="text-gray-500 hover:text-red-400 transition"
+                          disabled={deletingId === supplier.id}
+                          className="text-gray-500 hover:text-red-400 transition disabled:opacity-40"
                         >
                           <Trash2 size={16} />
                         </button>
@@ -572,7 +653,9 @@ function Suppliers() {
                     />
 
                     <p className="text-sm text-gray-400">
-                      No suppliers found.
+                      {pageError
+                        ? "Suppliers could not be loaded."
+                        : "No suppliers found."}
                     </p>
 
                     <p className="text-xs text-gray-600 mt-1">
@@ -590,8 +673,7 @@ function Suppliers() {
 
         </div>
 
-
-        {/* Table footer */}
+        {/* Table Footer */}
         <div className="px-6 py-4 border-t border-white/10">
 
           <p className="text-xs text-gray-500">
@@ -602,13 +684,12 @@ function Suppliers() {
 
       </section>
 
-
       {/* Add / Edit Supplier Modal */}
       {showModal && (
 
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
 
-          <div className="w-full max-w-2xl max-h-screen overflow-y-auto bg-[#101010] border border-white/10 rounded-2xl shadow-2xl">
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-[#101010] border border-white/10 rounded-2xl shadow-2xl">
 
             <div className="flex justify-between items-center p-6 border-b border-white/10">
 
@@ -624,14 +705,15 @@ function Suppliers() {
 
               <button
                 onClick={handleCloseModal}
-                className="text-gray-500 hover:text-white transition"
+                disabled={saving}
+                className="text-gray-500 hover:text-white transition disabled:opacity-40"
               >
                 <X size={20} />
               </button>
 
             </div>
 
-
+            {/* Supplier Form */}
             <form
               onSubmit={handleSaveSupplier}
               className="p-6 space-y-5"
@@ -639,7 +721,7 @@ function Suppliers() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
 
-                {/* Supplier name */}
+                {/* Supplier Name */}
                 <div>
                   <label className="block text-xs text-gray-400 mb-2">
                     Supplier Name
@@ -651,12 +733,12 @@ function Suppliers() {
                     value={formData.name}
                     onChange={handleInputChange}
                     placeholder="Enter supplier name"
+                    required
                     className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-white/30"
                   />
                 </div>
 
-
-                {/* Contact person */}
+                {/* Contact Person */}
                 <div>
                   <label className="block text-xs text-gray-400 mb-2">
                     Contact Person
@@ -664,14 +746,14 @@ function Suppliers() {
 
                   <input
                     type="text"
-                    name="contactPerson"
-                    value={formData.contactPerson}
+                    name="contact_person"
+                    value={formData.contact_person}
                     onChange={handleInputChange}
                     placeholder="Enter contact person"
+                    required
                     className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-white/30"
                   />
                 </div>
-
 
                 {/* Phone */}
                 <div>
@@ -681,20 +763,20 @@ function Suppliers() {
 
                   <input
                     type="tel"
-                    name="phone"
-                    value={formData.phone}
+                    name="phone_number"
+                    value={formData.phone_number}
                     onChange={handleInputChange}
-                    placeholder="10-digit phone number"
-                    maxLength={10}
+                    placeholder="Enter phone number"
+                    maxLength={15}
+                    required
                     className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-white/30"
                   />
                 </div>
 
-
                 {/* Email */}
                 <div>
                   <label className="block text-xs text-gray-400 mb-2">
-                    Email Address
+                    Email Address (Optional)
                   </label>
 
                   <input
@@ -706,7 +788,6 @@ function Suppliers() {
                     className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-white/30"
                   />
                 </div>
-
 
                 {/* Address */}
                 <div className="sm:col-span-2">
@@ -720,57 +801,42 @@ function Suppliers() {
                     onChange={handleInputChange}
                     placeholder="Enter complete supplier address"
                     rows={3}
+                    required
                     className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-white/30 resize-none"
                   />
                 </div>
 
-
-                {/* Status */}
-                <div className="sm:col-span-2">
-                  <label className="block text-xs text-gray-400 mb-2">
-                    Supplier Status
-                  </label>
-
-                  <select
-                    name="status"
-                    value={formData.status}
-                    onChange={handleInputChange}
-                    className="w-full bg-[#111111] border border-white/10 rounded-xl px-4 py-3 text-sm text-gray-300 outline-none"
-                  >
-                    <option value="Active">Active</option>
-                    <option value="Inactive">Inactive</option>
-                  </select>
-                </div>
-
               </div>
 
-
-              {/* Error message */}
+              {/* Error Message */}
               {formError && (
-
                 <p className="text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-xl p-3">
                   {formError}
                 </p>
-
               )}
 
-
-              {/* Form buttons */}
+              {/* Form Buttons */}
               <div className="flex justify-end gap-3 pt-4 border-t border-white/10">
 
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="px-5 py-3 rounded-xl text-sm text-gray-400 hover:text-white hover:bg-white/5 transition"
+                  disabled={saving}
+                  className="px-5 py-3 rounded-xl text-sm text-gray-400 hover:text-white hover:bg-white/5 transition disabled:opacity-40"
                 >
                   Cancel
                 </button>
 
                 <button
                   type="submit"
-                  className="px-5 py-3 bg-white text-black rounded-xl text-sm font-semibold hover:bg-gray-200 transition"
+                  disabled={saving}
+                  className="px-5 py-3 bg-white text-black rounded-xl text-sm font-semibold hover:bg-gray-200 transition disabled:opacity-50"
                 >
-                  {editingId !== null ? "Save Changes" : "Add Supplier"}
+                  {saving
+                    ? "Saving..."
+                    : editingId !== null
+                      ? "Save Changes"
+                      : "Add Supplier"}
                 </button>
 
               </div>
@@ -782,7 +848,6 @@ function Suppliers() {
         </div>
 
       )}
-
 
       {/* Supplier Details Modal */}
       {selectedSupplier && (
@@ -812,7 +877,6 @@ function Suppliers() {
 
             </div>
 
-
             <div className="p-6 space-y-5">
 
               <div>
@@ -820,11 +884,10 @@ function Suppliers() {
                   {selectedSupplier.name}
                 </h3>
 
-                <span className="inline-block mt-3 px-3 py-1 rounded-full text-xs bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                  {selectedSupplier.status}
-                </span>
+                <p className="text-xs text-gray-500 mt-2">
+                  Registered supplier
+                </p>
               </div>
-
 
               <div className="space-y-4">
 
@@ -837,11 +900,10 @@ function Suppliers() {
                     </p>
 
                     <p className="text-sm text-gray-200 mt-1">
-                      {selectedSupplier.contactPerson}
+                      {selectedSupplier.contact_person}
                     </p>
                   </div>
                 </div>
-
 
                 <div className="flex items-center gap-3">
                   <Phone size={17} className="text-gray-500" />
@@ -852,11 +914,10 @@ function Suppliers() {
                     </p>
 
                     <p className="text-sm text-gray-200 mt-1">
-                      {selectedSupplier.phone}
+                      {selectedSupplier.phone_number}
                     </p>
                   </div>
                 </div>
-
 
                 <div className="flex items-center gap-3">
                   <Mail size={17} className="text-gray-500" />
@@ -867,11 +928,10 @@ function Suppliers() {
                     </p>
 
                     <p className="text-sm text-gray-200 mt-1">
-                      {selectedSupplier.email}
+                      {selectedSupplier.email || "Not provided"}
                     </p>
                   </div>
                 </div>
-
 
                 <div className="flex items-center gap-3">
                   <MapPin size={17} className="text-gray-500" />
@@ -888,7 +948,6 @@ function Suppliers() {
                 </div>
 
               </div>
-
 
               <div className="flex justify-end gap-3 pt-4 border-t border-white/10">
 
@@ -918,9 +977,7 @@ function Suppliers() {
       )}
 
     </div>
-
   );
-
 }
 
 export default Suppliers;

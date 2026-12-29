@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 
 import {
   Search,
@@ -11,88 +11,172 @@ import {
   Pencil,
   Trash2,
   X,
-  CalendarDays,
-  IndianRupee,
 } from "lucide-react";
 
+import axiosInstance from "../api/axiosInstance";
+
+const initialForm = {
+  medicine: "",
+  batchNumber: "",
+  expiryDate: "",
+  quantity: "",
+  purchasePrice: "",
+  sellingPrice: "",
+  supplier: "",
+};
+
+function getListData(data) {
+  if (Array.isArray(data)) {
+    return data;
+  }
+
+  if (Array.isArray(data?.results)) {
+    return data.results;
+  }
+
+  throw new Error("Unexpected API response format.");
+}
+
+function getApiErrorMessage(error, fallback) {
+  const data = error.response?.data;
+
+  if (!data) {
+    return fallback;
+  }
+
+  if (typeof data === "string") {
+    return data;
+  }
+
+  if (data.detail) {
+    return data.detail;
+  }
+
+  if (typeof data === "object") {
+    return Object.entries(data)
+      .map(([field, messages]) => {
+        const message = Array.isArray(messages)
+          ? messages.join(" ")
+          : messages;
+
+        return `${field}: ${message}`;
+      })
+      .join(" ");
+  }
+
+  return fallback;
+}
 
 function Inventory() {
+  // Backend data
+  const [batches, setBatches] = useState([]);
+  const [medicines, setMedicines] = useState([]);
+  const [suppliers, setSuppliers] = useState([]);
 
-  // Sample inventory data
-  const [batches, setBatches] = useState([
-    {
-      id: 1,
-      medicine: "Paracetamol",
-      batchNumber: "PCM101",
-      expiryDate: "2027-05-20",
-      quantity: 120,
-      purchasePrice: 20,
-      sellingPrice: 35,
-      supplier: "ABC Pharmaceuticals",
-    },
-    {
-      id: 2,
-      medicine: "Crocin",
-      batchNumber: "CRC202",
-      expiryDate: "2027-01-15",
-      quantity: 8,
-      purchasePrice: 25,
-      sellingPrice: 40,
-      supplier: "MedPlus Distributors",
-    },
-    {
-      id: 3,
-      medicine: "Azithromycin",
-      batchNumber: "AZT303",
-      expiryDate: "2026-11-10",
-      quantity: 45,
-      purchasePrice: 50,
-      sellingPrice: 75,
-      supplier: "ABC Pharmaceuticals",
-    },
-    {
-      id: 4,
-      medicine: "Cetirizine",
-      batchNumber: "CTZ404",
-      expiryDate: "2027-02-12",
-      quantity: 5,
-      purchasePrice: 10,
-      sellingPrice: 20,
-      supplier: "HealthCare Supplies",
-    },
-  ]);
+  // Loading states
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
 
-
-  // Modal and form states
-  const [showModal, setShowModal] = useState(false);
-  const [editingId, setEditingId] = useState(null);
+  // Errors
+  const [pageError, setPageError] = useState("");
   const [formError, setFormError] = useState("");
 
+  // Modal states
+  const [showModal, setShowModal] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+
+  // Search and filters
   const [searchTerm, setSearchTerm] = useState("");
   const [activeFilter, setActiveFilter] = useState("all");
 
-
   // Form data
-  const initialForm = {
-    medicine: "",
-    batchNumber: "",
-    expiryDate: "",
-    quantity: "",
-    purchasePrice: "",
-    sellingPrice: "",
-    supplier: "",
-  };
-
   const [formData, setFormData] = useState(initialForm);
 
+  // --------------------------------
+  // Fetch Batches, Medicines, Suppliers
+  // --------------------------------
 
-  // Calculate batch status
+  const fetchInventoryData = useCallback(async () => {
+    try {
+      setLoading(true);
+      setPageError("");
+
+      const [
+        batchesResponse,
+        medicinesResponse,
+        suppliersResponse,
+      ] = await Promise.all([
+        axiosInstance.get("batches/"),
+        axiosInstance.get("medicines/"),
+        axiosInstance.get("suppliers/"),
+      ]);
+
+      setBatches(getListData(batchesResponse.data));
+      setMedicines(getListData(medicinesResponse.data));
+      setSuppliers(getListData(suppliersResponse.data));
+
+    } catch (error) {
+      console.error("Inventory Fetch Error:", error);
+
+      setPageError(
+        getApiErrorMessage(
+          error,
+          "Unable to load inventory data."
+        )
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchInventoryData();
+  }, [fetchInventoryData]);
+
+  // --------------------------------
+  // Get Medicine and Supplier Names
+  // --------------------------------
+
+  const getMedicineName = (medicineValue) => {
+    if (medicineValue && typeof medicineValue === "object") {
+      return medicineValue.name || "Unknown Medicine";
+    }
+
+    const medicine = medicines.find(
+      (item) => String(item.id) === String(medicineValue)
+    );
+
+    return medicine
+      ? medicine.name
+      : `Medicine #${medicineValue}`;
+  };
+
+  const getSupplierName = (supplierValue) => {
+    if (supplierValue && typeof supplierValue === "object") {
+      return supplierValue.name || "Unknown Supplier";
+    }
+
+    const supplier = suppliers.find(
+      (item) => String(item.id) === String(supplierValue)
+    );
+
+    return supplier
+      ? supplier.name
+      : `Supplier #${supplierValue}`;
+  };
+
+  // --------------------------------
+  // Calculate Batch Status
+  // --------------------------------
+
   const getBatchStatus = (batch) => {
-
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    const expiry = new Date(batch.expiryDate + "T00:00:00");
+    const expiry = new Date(
+      `${batch.expiry_date}T00:00:00`
+    );
 
     const difference = Math.ceil(
       (expiry - today) / (1000 * 60 * 60 * 24)
@@ -113,8 +197,10 @@ function Inventory() {
     return "Healthy";
   };
 
+  // --------------------------------
+  // Dashboard Calculations
+  // --------------------------------
 
-  // Dashboard calculations
   const totalBatches = batches.length;
 
   const totalUnits = batches.reduce(
@@ -134,14 +220,18 @@ function Inventory() {
     (batch) => Number(batch.quantity) <= 10
   ).length;
 
+  // --------------------------------
+  // Search and Filter
+  // --------------------------------
 
-  // Search and filter
   const filteredBatches = batches.filter((batch) => {
+    const medicineName = getMedicineName(batch.medicine);
+    const supplierName = getSupplierName(batch.supplier);
 
     const matchesSearch =
-      batch.medicine.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      batch.batchNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      batch.supplier.toLowerCase().includes(searchTerm.toLowerCase());
+      medicineName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      batch.batch_number.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      supplierName.toLowerCase().includes(searchTerm.toLowerCase());
 
     const status = getBatchStatus(batch);
 
@@ -158,174 +248,243 @@ function Inventory() {
     return matchesSearch && matchesFilter;
   });
 
+  // --------------------------------
+  // Handle Form Input
+  // --------------------------------
 
-  // Handle form input
   const handleInputChange = (e) => {
-
     const { name, value } = e.target;
 
-    setFormData({
-      ...formData,
+    setFormData((previousData) => ({
+      ...previousData,
       [name]: value,
-    });
+    }));
 
     setFormError("");
   };
 
+  // --------------------------------
+  // Reset Form
+  // --------------------------------
 
-  // Reset form
   const resetForm = () => {
     setFormData(initialForm);
     setEditingId(null);
     setFormError("");
   };
 
+  // --------------------------------
+  // Open Add Modal
+  // --------------------------------
 
-  // Open add modal
   const handleAddBatch = () => {
     resetForm();
     setShowModal(true);
   };
 
+  // --------------------------------
+  // Open Edit Modal
+  // --------------------------------
 
-  // Open edit modal
   const handleEdit = (batch) => {
+    const medicineId =
+      typeof batch.medicine === "object"
+        ? batch.medicine.id
+        : batch.medicine;
+
+    const supplierId =
+      typeof batch.supplier === "object"
+        ? batch.supplier.id
+        : batch.supplier;
 
     setFormData({
-      medicine: batch.medicine,
-      batchNumber: batch.batchNumber,
-      expiryDate: batch.expiryDate,
+      medicine: String(medicineId),
+      batchNumber: batch.batch_number,
+      expiryDate: batch.expiry_date,
       quantity: String(batch.quantity),
-      purchasePrice: String(batch.purchasePrice),
-      sellingPrice: String(batch.sellingPrice),
-      supplier: batch.supplier,
+      purchasePrice: String(batch.purchase_price),
+      sellingPrice: String(batch.selling_price),
+      supplier: String(supplierId),
     });
 
     setEditingId(batch.id);
+    setFormError("");
     setShowModal(true);
   };
 
+  // --------------------------------
+  // Save Batch
+  // --------------------------------
 
-  // Save batch
-  const handleSaveBatch = (e) => {
-
+  const handleSaveBatch = async (e) => {
     e.preventDefault();
 
-    const cleanedData = {
-      medicine: formData.medicine.trim(),
-      batchNumber: formData.batchNumber.trim(),
-      expiryDate: formData.expiryDate,
-      quantity: Number(formData.quantity),
-      purchasePrice: Number(formData.purchasePrice),
-      sellingPrice: Number(formData.sellingPrice),
-      supplier: formData.supplier.trim(),
-    };
-
+    const {
+      medicine,
+      batchNumber,
+      expiryDate,
+      quantity,
+      purchasePrice,
+      sellingPrice,
+      supplier,
+    } = formData;
 
     // Required field validation
     if (
-      !cleanedData.medicine ||
-      !cleanedData.batchNumber ||
-      !cleanedData.expiryDate ||
-      !cleanedData.supplier ||
-      formData.quantity === "" ||
-      formData.purchasePrice === "" ||
-      formData.sellingPrice === ""
+      !medicine ||
+      !supplier ||
+      !batchNumber.trim() ||
+      !expiryDate ||
+      quantity === "" ||
+      purchasePrice === "" ||
+      sellingPrice === ""
     ) {
       setFormError("Please fill in all fields.");
       return;
     }
 
+    const quantityValue = Number(quantity);
+    const purchasePriceValue = Number(purchasePrice);
+    const sellingPriceValue = Number(sellingPrice);
 
     // Numeric validation
     if (
-      !Number.isInteger(cleanedData.quantity) ||
-      cleanedData.quantity < 0 ||
-      cleanedData.purchasePrice < 0 ||
-      cleanedData.sellingPrice < 0
+      !Number.isInteger(quantityValue) ||
+      quantityValue < 0 ||
+      !Number.isFinite(purchasePriceValue) ||
+      purchasePriceValue < 0 ||
+      !Number.isFinite(sellingPriceValue) ||
+      sellingPriceValue < 0
     ) {
-      setFormError("Enter valid non-negative stock and price values. Quantity must be a whole number.");
+      setFormError(
+        "Enter valid non-negative stock and price values. Quantity must be a whole number."
+      );
       return;
     }
-
 
     // Selling price validation
-    if (cleanedData.sellingPrice < cleanedData.purchasePrice) {
-      setFormError("Selling price cannot be lower than purchase price.");
+    if (sellingPriceValue < purchasePriceValue) {
+      setFormError(
+        "Selling price cannot be lower than purchase price."
+      );
       return;
     }
-
 
     // Duplicate batch number validation
     const duplicate = batches.some(
       (batch) =>
-        batch.batchNumber.toLowerCase() ===
-          cleanedData.batchNumber.toLowerCase() &&
-        batch.id !== editingId
+        batch.batch_number.toLowerCase() ===
+          batchNumber.trim().toLowerCase() &&
+        String(batch.id) !== String(editingId)
     );
 
     if (duplicate) {
-      setFormError("A batch with this batch number already exists.");
+      setFormError(
+        "A batch with this batch number already exists."
+      );
       return;
     }
 
+    // Django serializer field names
+    const payload = {
+      medicine: Number(medicine),
+      supplier: Number(supplier),
+      batch_number: batchNumber.trim(),
+      expiry_date: expiryDate,
+      quantity: quantityValue,
+      purchase_price: purchasePrice,
+      selling_price: sellingPrice,
+    };
 
-    // Update existing batch
-    if (editingId !== null) {
+    try {
+      setSaving(true);
+      setFormError("");
 
-      setBatches((previousBatches) =>
-        previousBatches.map((batch) =>
-          batch.id === editingId
-            ? { ...cleanedData, id: editingId }
-            : batch
+      // Update batch
+      if (editingId !== null) {
+        await axiosInstance.patch(
+          `batches/${editingId}/`,
+          payload
+        );
+      }
+
+      // Create batch
+      else {
+        await axiosInstance.post(
+          "batches/",
+          payload
+        );
+      }
+
+      // Refresh data from backend
+      await fetchInventoryData();
+
+      resetForm();
+      setShowModal(false);
+
+    } catch (error) {
+      console.error("Save Batch Error:", error);
+
+      setFormError(
+        getApiErrorMessage(
+          error,
+          "Unable to save batch."
         )
       );
-
-    } else {
-
-      // Add new batch
-      const newBatch = {
-        ...cleanedData,
-        id: Date.now(),
-      };
-
-      setBatches((previousBatches) => [
-        ...previousBatches,
-        newBatch,
-      ]);
+    } finally {
+      setSaving(false);
     }
-
-
-    resetForm();
-    setShowModal(false);
   };
 
+  // --------------------------------
+  // Delete Batch
+  // --------------------------------
 
-  // Delete batch
-  const handleDelete = (id) => {
-
+  const handleDelete = async (id) => {
     const confirmed = window.confirm(
       "Are you sure you want to delete this batch?"
     );
 
-    if (confirmed) {
-      setBatches((previousBatches) =>
-        previousBatches.filter((batch) => batch.id !== id)
+    if (!confirmed) return;
+
+    try {
+      setDeletingId(id);
+      setPageError("");
+
+      await axiosInstance.delete(`batches/${id}/`);
+
+      await fetchInventoryData();
+
+    } catch (error) {
+      console.error("Delete Batch Error:", error);
+
+      setPageError(
+        getApiErrorMessage(
+          error,
+          "Unable to delete batch."
+        )
       );
+    } finally {
+      setDeletingId(null);
     }
   };
 
+  // --------------------------------
+  // Close Modal
+  // --------------------------------
 
-  // Close modal
   const handleCloseModal = () => {
+    if (saving) return;
+
     resetForm();
     setShowModal(false);
   };
 
+  // --------------------------------
+  // Status Styling
+  // --------------------------------
 
-  // Status styling
   const getStatusStyle = (status) => {
-
     if (status === "Expired") {
       return "bg-red-500/10 text-red-400 border-red-500/20";
     }
@@ -341,9 +500,11 @@ function Inventory() {
     return "bg-emerald-500/10 text-emerald-400 border-emerald-500/20";
   };
 
+  // --------------------------------
+  // UI
+  // --------------------------------
 
   return (
-
     <div className="space-y-8 animate-entry">
 
       {/* Page Heading */}
@@ -373,6 +534,14 @@ function Inventory() {
 
       </section>
 
+      {/* Page Error */}
+      {pageError && (
+        <div className="bg-red-500/5 border border-red-500/20 rounded-xl p-4">
+          <p className="text-sm text-red-400">
+            {pageError}
+          </p>
+        </div>
+      )}
 
       {/* Statistics */}
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -384,14 +553,13 @@ function Inventory() {
           </div>
 
           <h2 className="text-3xl font-semibold mt-4">
-            {totalBatches}
+            {loading ? "..." : totalBatches}
           </h2>
 
           <p className="text-xs text-gray-500 mt-2">
             Registered batches
           </p>
         </div>
-
 
         <div className="glass p-5 rounded-2xl">
           <div className="flex justify-between items-start">
@@ -400,14 +568,13 @@ function Inventory() {
           </div>
 
           <h2 className="text-3xl font-semibold mt-4">
-            {totalUnits}
+            {loading ? "..." : totalUnits}
           </h2>
 
           <p className="text-xs text-gray-500 mt-2">
             Available stock units
           </p>
         </div>
-
 
         <div className="glass p-5 rounded-2xl">
           <div className="flex justify-between items-start">
@@ -416,14 +583,13 @@ function Inventory() {
           </div>
 
           <h2 className="text-3xl font-semibold mt-4 text-yellow-400">
-            {expiringBatches}
+            {loading ? "..." : expiringBatches}
           </h2>
 
           <p className="text-xs text-gray-500 mt-2">
             Within 90 days
           </p>
         </div>
-
 
         <div className="glass p-5 rounded-2xl">
           <div className="flex justify-between items-start">
@@ -432,7 +598,7 @@ function Inventory() {
           </div>
 
           <h2 className="text-3xl font-semibold mt-4 text-red-400">
-            {expiredBatches + lowStockBatches}
+            {loading ? "..." : expiredBatches + lowStockBatches}
           </h2>
 
           <p className="text-xs text-gray-500 mt-2">
@@ -441,7 +607,6 @@ function Inventory() {
         </div>
 
       </section>
-
 
       {/* Inventory Table */}
       <section className="glass rounded-2xl overflow-hidden">
@@ -457,7 +622,6 @@ function Inventory() {
               Manage and monitor your current stock.
             </p>
           </div>
-
 
           {/* Search and Filters */}
           <div className="flex flex-col lg:flex-row gap-3">
@@ -479,7 +643,6 @@ function Inventory() {
 
             </div>
 
-
             <select
               value={activeFilter}
               onChange={(e) => setActiveFilter(e.target.value)}
@@ -495,14 +658,12 @@ function Inventory() {
 
         </div>
 
-
         {/* Table */}
         <div className="overflow-x-auto">
 
           <table className="w-full text-left min-w-max">
 
             <thead className="bg-white/5 text-[10px] uppercase tracking-widest text-gray-500">
-
               <tr>
                 <th className="px-6 py-4">Medicine</th>
                 <th className="px-6 py-4">Batch Number</th>
@@ -513,20 +674,24 @@ function Inventory() {
                 <th className="px-6 py-4">Status</th>
                 <th className="px-6 py-4">Actions</th>
               </tr>
-
             </thead>
-
 
             <tbody className="divide-y divide-white/5">
 
-              {filteredBatches.length > 0 ? (
+              {loading ? (
+
+                <tr>
+                  <td colSpan="8" className="px-6 py-16 text-center text-gray-400">
+                    Loading inventory...
+                  </td>
+                </tr>
+
+              ) : filteredBatches.length > 0 ? (
 
                 filteredBatches.map((batch) => {
-
                   const status = getBatchStatus(batch);
 
                   return (
-
                     <tr
                       key={batch.id}
                       className="hover:bg-white/5 transition"
@@ -534,57 +699,53 @@ function Inventory() {
 
                       <td className="px-6 py-5">
                         <p className="text-sm font-medium text-white">
-                          {batch.medicine}
+                          {getMedicineName(batch.medicine)}
                         </p>
 
                         <p className="text-xs text-gray-500 mt-1">
-                          {batch.supplier}
+                          {getSupplierName(batch.supplier)}
                         </p>
                       </td>
 
-
                       <td className="px-6 py-5 text-sm text-gray-400">
-                        {batch.batchNumber}
+                        {batch.batch_number}
                       </td>
 
-
                       <td className="px-6 py-5 text-sm text-gray-400">
-                        {new Date(batch.expiryDate + "T00:00:00").toLocaleDateString("en-IN")}
+                        {new Date(
+                          `${batch.expiry_date}T00:00:00`
+                        ).toLocaleDateString("en-IN")}
                       </td>
-
 
                       <td className="px-6 py-5">
-                        <span className={`text-sm ${
-                          Number(batch.quantity) <= 10
-                            ? "text-orange-400"
-                            : "text-gray-300"
-                        }`}>
+                        <span
+                          className={`text-sm ${
+                            Number(batch.quantity) <= 10
+                              ? "text-orange-400"
+                              : "text-gray-300"
+                          }`}
+                        >
                           {batch.quantity} units
                         </span>
                       </td>
 
-
                       <td className="px-6 py-5 text-sm text-gray-400">
-                        ₹{batch.purchasePrice}
+                        ₹{batch.purchase_price}
                       </td>
-
 
                       <td className="px-6 py-5 text-sm text-gray-300">
-                        ₹{batch.sellingPrice}
+                        ₹{batch.selling_price}
                       </td>
 
-
                       <td className="px-6 py-5">
-
-                        <span className={`px-3 py-1.5 rounded-full border text-[10px] font-medium whitespace-nowrap ${getStatusStyle(status)}`}>
+                        <span
+                          className={`px-3 py-1.5 rounded-full border text-[10px] font-medium whitespace-nowrap ${getStatusStyle(status)}`}
+                        >
                           {status}
                         </span>
-
                       </td>
 
-
                       <td className="px-6 py-5">
-
                         <div className="flex items-center gap-3">
 
                           <button
@@ -598,19 +759,17 @@ function Inventory() {
                           <button
                             onClick={() => handleDelete(batch.id)}
                             title="Delete batch"
-                            className="text-gray-500 hover:text-red-400 transition"
+                            disabled={deletingId === batch.id}
+                            className="text-gray-500 hover:text-red-400 transition disabled:opacity-40"
                           >
                             <Trash2 size={16} />
                           </button>
 
                         </div>
-
                       </td>
 
                     </tr>
-
                   );
-
                 })
 
               ) : (
@@ -624,7 +783,9 @@ function Inventory() {
                     />
 
                     <p className="text-sm text-gray-400">
-                      No inventory batches found.
+                      {pageError
+                        ? "Inventory could not be loaded."
+                        : "No inventory batches found."}
                     </p>
 
                     <p className="text-xs text-gray-600 mt-1">
@@ -637,23 +798,18 @@ function Inventory() {
               )}
 
             </tbody>
-
           </table>
 
         </div>
 
-
         {/* Table Footer */}
         <div className="px-6 py-4 border-t border-white/10">
-
           <p className="text-xs text-gray-500">
             Showing {filteredBatches.length} of {totalBatches} batches
           </p>
-
         </div>
 
       </section>
-
 
       {/* Add / Edit Batch Modal */}
       {showModal && (
@@ -671,19 +827,19 @@ function Inventory() {
                 </p>
 
                 <h2 className="text-xl font-semibold text-white">
-                  {editingId ? "Edit Batch" : "Add New Batch"}
+                  {editingId !== null ? "Edit Batch" : "Add New Batch"}
                 </h2>
               </div>
 
               <button
                 onClick={handleCloseModal}
-                className="text-gray-500 hover:text-white transition"
+                disabled={saving}
+                className="text-gray-500 hover:text-white transition disabled:opacity-40"
               >
                 <X size={20} />
               </button>
 
             </div>
-
 
             {/* Modal Form */}
             <form
@@ -693,22 +849,37 @@ function Inventory() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
 
-                {/* Medicine */}
+                {/* Medicine Dropdown */}
                 <div>
                   <label className="block text-xs text-gray-400 mb-2">
                     Medicine Name
                   </label>
 
-                  <input
-                    type="text"
+                  <select
                     name="medicine"
                     value={formData.medicine}
                     onChange={handleInputChange}
-                    placeholder="Enter medicine name"
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-white/30"
-                  />
-                </div>
+                    required
+                    className="w-full bg-[#181818] border border-white/10 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-white/30"
+                  >
+                    <option value="">Select medicine</option>
 
+                    {medicines.map((medicine) => (
+                      <option
+                        key={medicine.id}
+                        value={medicine.id}
+                      >
+                        {medicine.name} - {medicine.strength}
+                      </option>
+                    ))}
+                  </select>
+
+                  {medicines.length === 0 && (
+                    <p className="text-xs text-yellow-400 mt-2">
+                      Add a medicine before creating a batch.
+                    </p>
+                  )}
+                </div>
 
                 {/* Batch Number */}
                 <div>
@@ -722,10 +893,10 @@ function Inventory() {
                     value={formData.batchNumber}
                     onChange={handleInputChange}
                     placeholder="Enter batch number"
+                    required
                     className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-white/30"
                   />
                 </div>
-
 
                 {/* Expiry Date */}
                 <div>
@@ -738,10 +909,10 @@ function Inventory() {
                     name="expiryDate"
                     value={formData.expiryDate}
                     onChange={handleInputChange}
+                    required
                     className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-white/30"
                   />
                 </div>
-
 
                 {/* Quantity */}
                 <div>
@@ -757,10 +928,10 @@ function Inventory() {
                     value={formData.quantity}
                     onChange={handleInputChange}
                     placeholder="Enter quantity"
+                    required
                     className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-white/30"
                   />
                 </div>
-
 
                 {/* Purchase Price */}
                 <div>
@@ -776,10 +947,10 @@ function Inventory() {
                     value={formData.purchasePrice}
                     onChange={handleInputChange}
                     placeholder="Enter purchase price"
+                    required
                     className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-white/30"
                   />
                 </div>
-
 
                 {/* Selling Price */}
                 <div>
@@ -795,39 +966,51 @@ function Inventory() {
                     value={formData.sellingPrice}
                     onChange={handleInputChange}
                     placeholder="Enter selling price"
+                    required
                     className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-white/30"
                   />
                 </div>
 
-
-                {/* Supplier */}
+                {/* Supplier Dropdown */}
                 <div className="sm:col-span-2">
                   <label className="block text-xs text-gray-400 mb-2">
                     Supplier Name
                   </label>
 
-                  <input
-                    type="text"
+                  <select
                     name="supplier"
                     value={formData.supplier}
                     onChange={handleInputChange}
-                    placeholder="Enter supplier name"
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-white/30"
-                  />
+                    required
+                    className="w-full bg-[#181818] border border-white/10 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-white/30"
+                  >
+                    <option value="">Select supplier</option>
+
+                    {suppliers.map((supplier) => (
+                      <option
+                        key={supplier.id}
+                        value={supplier.id}
+                      >
+                        {supplier.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  {suppliers.length === 0 && (
+                    <p className="text-xs text-yellow-400 mt-2">
+                      Add a supplier before creating a batch.
+                    </p>
+                  )}
                 </div>
 
               </div>
 
-
               {/* Validation Error */}
               {formError && (
-
                 <p className="text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-xl p-3">
                   {formError}
                 </p>
-
               )}
-
 
               {/* Form Actions */}
               <div className="flex justify-end gap-3 pt-4 border-t border-white/10">
@@ -835,16 +1018,22 @@ function Inventory() {
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="px-5 py-3 rounded-xl text-sm text-gray-400 hover:text-white hover:bg-white/5 transition"
+                  disabled={saving}
+                  className="px-5 py-3 rounded-xl text-sm text-gray-400 hover:text-white hover:bg-white/5 transition disabled:opacity-40"
                 >
                   Cancel
                 </button>
 
                 <button
                   type="submit"
-                  className="px-5 py-3 bg-white text-black rounded-xl text-sm font-semibold hover:bg-gray-200 transition"
+                  disabled={saving || medicines.length === 0 || suppliers.length === 0}
+                  className="px-5 py-3 bg-white text-black rounded-xl text-sm font-semibold hover:bg-gray-200 transition disabled:opacity-50"
                 >
-                  {editingId ? "Save Changes" : "Add Batch"}
+                  {saving
+                    ? "Saving..."
+                    : editingId !== null
+                      ? "Save Changes"
+                      : "Add Batch"}
                 </button>
 
               </div>
@@ -858,9 +1047,7 @@ function Inventory() {
       )}
 
     </div>
-
   );
-
 }
 
 export default Inventory;

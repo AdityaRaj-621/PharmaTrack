@@ -1,7 +1,17 @@
 
-import { Search, Bell, Command } from "lucide-react";
+import { Search, Bell, Command, LogOut } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "../../context/AuthContext";
 
 function Header({ title }) {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+
+  const handleLogout = () => {
+    logout();
+    navigate("/login", { replace: true });
+  };
+
   return (
     <header className="w-full flex items-center justify-between border-b border-white/10 pb-6 mb-8">
 
@@ -38,6 +48,16 @@ function Header({ title }) {
         <div className="w-9 h-9 rounded-full border border-white/20 bg-white/10 flex items-center justify-center">
           <span className="font-mono text-xs">A</span>
         </div>
+
+        {/* Logout */}
+        <button
+          onClick={handleLogout}
+          className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-white/10 text-gray-400 hover:text-white hover:bg-white/5 transition"
+          title="Sign out"
+        >
+          <LogOut size={16} />
+          <span className="font-mono text-xs">Logout</span>
+        </button>
 
       </div>
     </header>

@@ -1,5 +1,4 @@
-
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 
 import {
   Search,
@@ -10,16 +9,28 @@ import {
   X,
 } from "lucide-react";
 
-function Medicines() {
+import axiosInstance from "../api/axiosInstance";
 
+function Medicines() {
   // Modal state
   const [showModal, setShowModal] = useState(false);
 
-  // Store the ID of the medicine being edited
+  // Medicine being edited
   const [editingId, setEditingId] = useState(null);
 
-  // Form error state
+  // Form error
   const [formError, setFormError] = useState("");
+
+  // API loading states
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+
+  // Page error
+  const [pageError, setPageError] = useState("");
+
+  // Medicine data
+  const [medicines, setMedicines] = useState([]);
 
   // Form data
   const [formData, setFormData] = useState({
@@ -30,56 +41,99 @@ function Medicines() {
     unit: "",
   });
 
-  // Sample medicine data
-  const [medicines, setMedicines] = useState([
-    {
-      id: 1,
-      name: "Paracetamol",
-      category: "Tablets",
-      strength: "500mg",
-      manufacturer: "ABC Pharma",
-      unit: "Strip of 10",
-    },
-    {
-      id: 2,
-      name: "Crocin",
-      category: "Tablets",
-      strength: "650mg",
-      manufacturer: "GSK",
-      unit: "Strip of 15",
-    },
-    {
-      id: 3,
-      name: "Azithromycin",
-      category: "Antibiotic",
-      strength: "500mg",
-      manufacturer: "Sun Pharma",
-      unit: "Strip of 3",
-    },
-    {
-      id: 4,
-      name: "Cetirizine",
-      category: "Tablets",
-      strength: "10mg",
-      manufacturer: "Cipla",
-      unit: "Strip of 10",
-    },
-  ]);
-
-  // Search state
+  // Search
   const [searchTerm, setSearchTerm] = useState("");
 
-  // Filter medicines
+  // --------------------------------
+  // Fetch Medicines from Backend
+  // --------------------------------
+
+  const fetchMedicines = useCallback(async () => {
+    try {
+      setLoading(true);
+      setPageError("");
+
+      const response = await axiosInstance.get("medicines/");
+
+      // Supports both normal DRF lists and paginated responses
+      const data = response.data;
+
+      if (Array.isArray(data)) {
+        setMedicines(data);
+      } else if (Array.isArray(data.results)) {
+        setMedicines(data.results);
+      } else {
+        throw new Error("Unexpected medicines API response.");
+      }
+    } catch (error) {
+      console.error("Fetch Medicines Error:", error);
+
+      setPageError(
+        getApiErrorMessage(error, "Unable to load medicines.")
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchMedicines();
+  }, [fetchMedicines]);
+
+  // --------------------------------
+  // API Error Handler
+  // --------------------------------
+
+  function getApiErrorMessage(error, fallback) {
+    const data = error.response?.data;
+
+    if (!data) {
+      return fallback;
+    }
+
+    if (typeof data === "string") {
+      return data;
+    }
+
+    if (data.detail) {
+      return data.detail;
+    }
+
+    if (typeof data === "object") {
+      return Object.entries(data)
+        .map(([field, messages]) => {
+          const message = Array.isArray(messages)
+            ? messages.join(" ")
+            : messages;
+
+          return `${field}: ${message}`;
+        })
+        .join(" ");
+    }
+
+    return fallback;
+  }
+
+  // --------------------------------
+  // Search Medicines
+  // --------------------------------
+
   const filteredMedicines = medicines.filter((medicine) =>
     medicine.name.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  // Calculate unique categories
+  // --------------------------------
+  // Calculate Categories
+  // --------------------------------
+
   const totalCategories = new Set(
     medicines.map((medicine) => medicine.category.toLowerCase())
   ).size;
 
-  // Handle input changes
+  // --------------------------------
+  // Handle Input Changes
+  // --------------------------------
+
   const handleInputChange = (e) => {
     const { name, value } = e.target;
 
@@ -91,7 +145,10 @@ function Medicines() {
     setFormError("");
   };
 
-  // Reset form
+  // --------------------------------
+  // Reset Form
+  // --------------------------------
+
   const resetForm = () => {
     setFormData({
       name: "",
@@ -105,13 +162,19 @@ function Medicines() {
     setFormError("");
   };
 
-  // Open Add Medicine modal
+  // --------------------------------
+  // Open Add Medicine Modal
+  // --------------------------------
+
   const handleOpenAddModal = () => {
     resetForm();
     setShowModal(true);
   };
 
-  // Open Edit Medicine modal
+  // --------------------------------
+  // Open Edit Medicine Modal
+  // --------------------------------
+
   const handleEdit = (medicine) => {
     setFormData({
       name: medicine.name,
@@ -126,11 +189,13 @@ function Medicines() {
     setShowModal(true);
   };
 
+  // --------------------------------
   // Add or Update Medicine
-  const handleSaveMedicine = (e) => {
+  // --------------------------------
+
+  const handleSaveMedicine = async (e) => {
     e.preventDefault();
 
-    // Remove unnecessary spaces
     const cleanedData = {
       name: formData.name.trim(),
       category: formData.category.trim(),
@@ -139,7 +204,7 @@ function Medicines() {
       unit: formData.unit.trim(),
     };
 
-    // Validate empty fields
+    // Check empty fields
     const emptyField = Object.values(cleanedData).some(
       (value) => value === ""
     );
@@ -149,15 +214,14 @@ function Medicines() {
       return;
     }
 
-    // Check for duplicate medicines
-    // Same name + strength + manufacturer is considered a duplicate.
+    // Check duplicate medicine
     const duplicateMedicine = medicines.some((medicine) => {
       const isSameMedicine =
         medicine.name.toLowerCase() === cleanedData.name.toLowerCase() &&
         medicine.strength.toLowerCase() === cleanedData.strength.toLowerCase() &&
-        medicine.manufacturer.toLowerCase() === cleanedData.manufacturer.toLowerCase();
+        medicine.manufacturer.toLowerCase() ===
+          cleanedData.manufacturer.toLowerCase();
 
-      // Ignore the medicine currently being edited
       return isSameMedicine && medicine.id !== editingId;
     });
 
@@ -168,53 +232,84 @@ function Medicines() {
       return;
     }
 
-    // Update existing medicine
-    if (editingId !== null) {
-      setMedicines((prevMedicines) =>
-        prevMedicines.map((medicine) =>
-          medicine.id === editingId
-            ? { ...medicine, ...cleanedData }
-            : medicine
-        )
+    try {
+      setSaving(true);
+      setFormError("");
+
+      // Update existing medicine
+      if (editingId !== null) {
+        await axiosInstance.patch(
+          `medicines/${editingId}/`,
+          cleanedData
+        );
+      }
+
+      // Add new medicine
+      else {
+        await axiosInstance.post("medicines/", cleanedData);
+      }
+
+      // Refresh medicines from database
+      await fetchMedicines();
+
+      // Close modal
+      resetForm();
+      setShowModal(false);
+    } catch (error) {
+      console.error("Save Medicine Error:", error);
+
+      setFormError(
+        getApiErrorMessage(error, "Unable to save medicine.")
       );
+    } finally {
+      setSaving(false);
     }
-
-    // Add new medicine
-    else {
-      const newMedicine = {
-        id: Date.now(),
-        ...cleanedData,
-      };
-
-      setMedicines((prevMedicines) => [
-        ...prevMedicines,
-        newMedicine,
-      ]);
-    }
-
-    // Close modal and reset form
-    resetForm();
-    setShowModal(false);
   };
 
-  // Close modal
+  // --------------------------------
+  // Close Modal
+  // --------------------------------
+
   const handleCloseModal = () => {
+    if (saving) return;
+
     resetForm();
     setShowModal(false);
   };
 
-  // Delete medicine
-  const handleDelete = (id) => {
+  // --------------------------------
+  // Delete Medicine
+  // --------------------------------
+
+  const handleDelete = async (id) => {
     const confirmDelete = window.confirm(
       "Are you sure you want to delete this medicine?"
     );
 
-    if (confirmDelete) {
-      setMedicines((prevMedicines) =>
-        prevMedicines.filter((medicine) => medicine.id !== id)
+    if (!confirmDelete) return;
+
+    try {
+      setDeletingId(id);
+      setPageError("");
+
+      await axiosInstance.delete(`medicines/${id}/`);
+
+      // Refresh medicines from database
+      await fetchMedicines();
+    } catch (error) {
+      console.error("Delete Medicine Error:", error);
+
+      setPageError(
+        getApiErrorMessage(error, "Unable to delete medicine.")
       );
+    } finally {
+      setDeletingId(null);
     }
   };
+
+  // --------------------------------
+  // UI
+  // --------------------------------
 
   return (
     <div className="space-y-8 animate-entry">
@@ -263,6 +358,15 @@ function Medicines() {
 
       </section>
 
+      {/* Page Error */}
+      {pageError && (
+        <div className="border border-red-500/20 bg-red-500/5 rounded-xl p-4">
+          <p className="text-sm text-red-400">
+            {pageError}
+          </p>
+        </div>
+      )}
+
       {/* Medicine Statistics */}
       <section className="grid grid-cols-1 sm:grid-cols-2 gap-5">
 
@@ -279,7 +383,7 @@ function Medicines() {
           </div>
 
           <h3 className="font-serif text-4xl mt-5">
-            {medicines.length}
+            {loading ? "..." : medicines.length}
           </h3>
 
         </div>
@@ -291,7 +395,7 @@ function Medicines() {
           </p>
 
           <h3 className="font-serif text-4xl mt-5">
-            {totalCategories.toString().padStart(2, "0")}
+            {loading ? "..." : totalCategories.toString().padStart(2, "0")}
           </h3>
 
         </div>
@@ -340,7 +444,15 @@ function Medicines() {
             {/* Table Body */}
             <tbody>
 
-              {filteredMedicines.length > 0 ? (
+              {loading ? (
+
+                <tr>
+                  <td colSpan="6" className="text-center py-16 text-gray-500">
+                    Loading medicines...
+                  </td>
+                </tr>
+
+              ) : filteredMedicines.length > 0 ? (
 
                 filteredMedicines.map((medicine) => (
 
@@ -384,7 +496,8 @@ function Medicines() {
                         <button
                           title="Delete medicine"
                           onClick={() => handleDelete(medicine.id)}
-                          className="text-gray-400 hover:text-white transition"
+                          disabled={deletingId === medicine.id}
+                          className="text-gray-400 hover:text-red-400 transition disabled:opacity-40"
                         >
                           <Trash2 size={16} />
                         </button>
@@ -408,7 +521,9 @@ function Medicines() {
                     <Pill size={32} className="mx-auto mb-4 opacity-50" />
 
                     <p className="text-sm">
-                      No medicines found.
+                      {pageError
+                        ? "Medicines could not be loaded."
+                        : "No medicines found."}
                     </p>
 
                   </td>
@@ -446,7 +561,8 @@ function Medicines() {
 
               <button
                 onClick={handleCloseModal}
-                className="text-gray-400 hover:text-white"
+                disabled={saving}
+                className="text-gray-400 hover:text-white disabled:opacity-40"
               >
                 <X size={22} />
               </button>
@@ -554,16 +670,22 @@ function Medicines() {
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="px-5 py-3 rounded-lg border border-white/10 text-sm text-gray-400 hover:text-white"
+                  disabled={saving}
+                  className="px-5 py-3 rounded-lg border border-white/10 text-sm text-gray-400 hover:text-white disabled:opacity-40"
                 >
                   Cancel
                 </button>
 
                 <button
                   type="submit"
-                  className="silver-btn px-5 py-3 rounded-lg text-sm font-semibold"
+                  disabled={saving}
+                  className="silver-btn px-5 py-3 rounded-lg text-sm font-semibold disabled:opacity-50"
                 >
-                  {editingId !== null ? "Update Medicine" : "Save Medicine"}
+                  {saving
+                    ? "Saving..."
+                    : editingId !== null
+                      ? "Update Medicine"
+                      : "Save Medicine"}
                 </button>
 
               </div>

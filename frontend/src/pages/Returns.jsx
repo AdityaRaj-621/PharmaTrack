@@ -1,5 +1,6 @@
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+
 import {
   ArrowDownLeft,
   Search,
@@ -10,62 +11,204 @@ import {
   XCircle,
   CheckCircle,
   RotateCcw,
-  Eye,
+  Package,
 } from "lucide-react";
 
-function Returns() {
-  const [returns, setReturns] = useState([
-    {
-      id: 1,
-      medicine: "Paracetamol",
-      batchNumber: "PCM101",
-      quantity: 10,
-      reason: "Damaged packaging",
-      requestDate: "2026-12-20",
-      status: "PENDING",
-    },
-    {
-      id: 2,
-      medicine: "Crocin",
-      batchNumber: "CRO202",
-      quantity: 5,
-      reason: "Near expiry",
-      requestDate: "2026-12-19",
-      status: "APPROVED",
-    },
-    {
-      id: 3,
-      medicine: "Azithromycin",
-      batchNumber: "AZT303",
-      quantity: 8,
-      reason: "Incorrect delivery",
-      requestDate: "2026-12-18",
-      status: "COMPLETED",
-    },
-    {
-      id: 4,
-      medicine: "Cetirizine",
-      batchNumber: "CET404",
-      quantity: 3,
-      reason: "Damaged medicine",
-      requestDate: "2026-12-17",
-      status: "REJECTED",
-    },
-  ]);
+import axiosInstance from "../api/axiosInstance";
 
-  const [searchTerm, setSearchTerm] = useState("");
-  const [activeFilter, setActiveFilter] = useState("ALL");
-  const [showModal, setShowModal] = useState(false);
+// --------------------------------
+// API Helpers
+// --------------------------------
+
+function getListData(data) {
+  if (Array.isArray(data)) {
+    return data;
+  }
+
+  if (Array.isArray(data?.results)) {
+    return data.results;
+  }
+
+  throw new Error("Unexpected API response format.");
+}
+
+function getApiErrorMessage(error, fallback) {
+  const data = error.response?.data;
+
+  if (!data) {
+    return fallback;
+  }
+
+  if (typeof data === "string") {
+    return data;
+  }
+
+  if (data.detail) {
+    return data.detail;
+  }
+
+  if (typeof data === "object") {
+    return Object.entries(data)
+      .map(([field, messages]) => {
+        const message = Array.isArray(messages)
+          ? messages.join(" ")
+          : messages;
+
+        return `${field}: ${message}`;
+      })
+      .join(" ");
+  }
+
+  return fallback;
+}
+
+function formatDate(value) {
+  if (!value) return "—";
+
+  return new Date(value).toLocaleDateString("en-IN");
+}
+
+// --------------------------------
+// Initial Form
+// --------------------------------
+
+const initialForm = {
+  batch: "",
+  quantity: "",
+  reason: "",
+};
+
+function Returns() {
+  // Backend data
+  const [returns, setReturns] = useState([]);
+  const [batches, setBatches] = useState([]);
+  const [medicines, setMedicines] = useState([]);
+
+  // Loading states
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [updatingId, setUpdatingId] = useState(null);
+
+  // Errors
+  const [pageError, setPageError] = useState("");
   const [formError, setFormError] = useState("");
 
-  const [formData, setFormData] = useState({
-    medicine: "",
-    batchNumber: "",
-    quantity: "",
-    reason: "",
-  });
+  // Search and filters
+  const [searchTerm, setSearchTerm] = useState("");
+  const [activeFilter, setActiveFilter] = useState("ALL");
 
+  // Modal
+  const [showModal, setShowModal] = useState(false);
+
+  // Form
+  const [formData, setFormData] = useState(initialForm);
+
+  // --------------------------------
+  // Fetch Returns, Batches, Medicines
+  // --------------------------------
+
+  const fetchData = useCallback(async (showLoader = true) => {
+    try {
+      if (showLoader) {
+        setLoading(true);
+      }
+
+      setPageError("");
+
+      const [
+        returnsResponse,
+        batchesResponse,
+        medicinesResponse,
+      ] = await Promise.all([
+        axiosInstance.get("returns/"),
+        axiosInstance.get("batches/"),
+        axiosInstance.get("medicines/"),
+      ]);
+
+      setReturns(getListData(returnsResponse.data));
+      setBatches(getListData(batchesResponse.data));
+      setMedicines(getListData(medicinesResponse.data));
+
+    } catch (error) {
+      console.error("Fetch Returns Error:", error);
+
+      setPageError(
+        getApiErrorMessage(
+          error,
+          "Unable to load return requests."
+        )
+      );
+    } finally {
+      if (showLoader) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  // --------------------------------
+  // Resolve Batch Information
+  // --------------------------------
+
+  const getBatchDetails = (returnItem) => {
+    if (!returnItem.batch) {
+      return null;
+    }
+
+    if (typeof returnItem.batch === "object") {
+      return returnItem.batch;
+    }
+
+    return batches.find(
+      (batch) => String(batch.id) === String(returnItem.batch)
+    );
+  };
+
+  // --------------------------------
+  // Get Medicine Name
+  // --------------------------------
+
+  const getMedicineName = (medicineValue) => {
+    if (medicineValue && typeof medicineValue === "object") {
+      return medicineValue.name || "Unknown Medicine";
+    }
+
+    const medicine = medicines.find(
+      (item) => String(item.id) === String(medicineValue)
+    );
+
+    return medicine
+      ? medicine.name
+      : `Medicine #${medicineValue}`;
+  };
+
+  // --------------------------------
+  // Search Return Information
+  // --------------------------------
+
+  const getReturnMedicine = (item) => {
+    const batch = getBatchDetails(item);
+
+    if (!batch) {
+      return "Unknown Medicine";
+    }
+
+    return getMedicineName(batch.medicine);
+  };
+
+  const getReturnBatchNumber = (item) => {
+    const batch = getBatchDetails(item);
+
+    return batch?.batch_number || `Batch #${item.batch}`;
+  };
+
+  // --------------------------------
   // Statistics
+  // --------------------------------
+
   const totalReturns = returns.length;
 
   const pendingReturns = returns.filter(
@@ -84,97 +227,182 @@ function Returns() {
     (item) => item.status === "REJECTED"
   ).length;
 
-  // Search and status filtering
+  // --------------------------------
+  // Search and Status Filtering
+  // --------------------------------
+
   const filteredReturns = returns.filter((item) => {
     const search = searchTerm.toLowerCase();
 
     const matchesSearch =
-      item.medicine.toLowerCase().includes(search) ||
-      item.batchNumber.toLowerCase().includes(search) ||
+      getReturnMedicine(item).toLowerCase().includes(search) ||
+      getReturnBatchNumber(item).toLowerCase().includes(search) ||
       item.reason.toLowerCase().includes(search);
 
     const matchesFilter =
-      activeFilter === "ALL" || item.status === activeFilter;
+      activeFilter === "ALL" ||
+      item.status === activeFilter;
 
     return matchesSearch && matchesFilter;
   });
 
-  // Form input handler
+  // --------------------------------
+  // Handle Form Input
+  // --------------------------------
+
   const handleInputChange = (e) => {
     const { name, value } = e.target;
 
-    setFormData((prev) => ({
-      ...prev,
+    setFormData((previousData) => ({
+      ...previousData,
       [name]: value,
     }));
 
     setFormError("");
   };
 
-  // Reset form
-  const resetForm = () => {
-    setFormData({
-      medicine: "",
-      batchNumber: "",
-      quantity: "",
-      reason: "",
-    });
+  // --------------------------------
+  // Selected Batch
+  // --------------------------------
 
+  const selectedBatch = batches.find(
+    (batch) => String(batch.id) === String(formData.batch)
+  );
+
+  // --------------------------------
+  // Reset Form
+  // --------------------------------
+
+  const resetForm = () => {
+    setFormData(initialForm);
     setFormError("");
   };
 
-  // Create return request
-  const handleAddReturn = (e) => {
+  // --------------------------------
+  // Open Add Return Modal
+  // --------------------------------
+
+  const handleOpenModal = () => {
+    resetForm();
+    setShowModal(true);
+  };
+
+  // --------------------------------
+  // Create Return Request
+  // --------------------------------
+
+  const handleAddReturn = async (e) => {
     e.preventDefault();
 
-    const medicine = formData.medicine.trim();
-    const batchNumber = formData.batchNumber.trim();
+    const batchId = Number(formData.batch);
     const quantity = Number(formData.quantity);
     const reason = formData.reason.trim();
 
-    if (!medicine || !batchNumber || !reason || !formData.quantity) {
+    if (
+      !formData.batch ||
+      !formData.quantity ||
+      !reason
+    ) {
       setFormError("Please fill in all fields.");
       return;
     }
 
     if (!Number.isInteger(quantity) || quantity <= 0) {
-      setFormError("Quantity must be a positive whole number.");
+      setFormError(
+        "Quantity must be a positive whole number."
+      );
       return;
     }
 
-    const newReturn = {
-      id: Date.now(),
-      medicine,
-      batchNumber,
+    if (!selectedBatch) {
+      setFormError("Please select a valid medicine batch.");
+      return;
+    }
+
+    if (quantity > Number(selectedBatch.quantity)) {
+      setFormError(
+        `Only ${selectedBatch.quantity} units are available in this batch.`
+      );
+      return;
+    }
+
+    const payload = {
+      batch: batchId,
       quantity,
       reason,
-      requestDate: new Date().toISOString().split("T")[0],
-      status: "PENDING",
     };
 
-    setReturns((prev) => [newReturn, ...prev]);
+    try {
+      setSaving(true);
+      setFormError("");
 
-    resetForm();
-    setShowModal(false);
+      await axiosInstance.post("returns/", payload);
+
+      // Refresh return and stock data
+      await fetchData(false);
+
+      resetForm();
+      setShowModal(false);
+
+    } catch (error) {
+      console.error("Create Return Error:", error);
+
+      setFormError(
+        getApiErrorMessage(
+          error,
+          "Unable to create return request."
+        )
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
-  // Update request status
-  const updateStatus = (id, newStatus) => {
-    setReturns((prev) =>
-      prev.map((item) =>
-        item.id === id
-          ? { ...item, status: newStatus }
-          : item
-      )
-    );
+  // --------------------------------
+  // Update Return Status
+  // --------------------------------
+
+  const updateStatus = async (id, newStatus) => {
+    try {
+      setUpdatingId(id);
+      setPageError("");
+
+      await axiosInstance.patch(
+        `returns/${id}/`,
+        {
+          status: newStatus,
+        }
+      );
+
+      // Refresh returns and inventory
+      await fetchData(false);
+
+    } catch (error) {
+      console.error("Update Return Status Error:", error);
+
+      setPageError(
+        getApiErrorMessage(
+          error,
+          `Unable to update return status to ${newStatus}.`
+        )
+      );
+    } finally {
+      setUpdatingId(null);
+    }
   };
 
-  // Approve request
+  // --------------------------------
+  // Approve Request
+  // --------------------------------
+
   const handleApprove = (id) => {
     updateStatus(id, "APPROVED");
   };
 
-  // Reject request
+  // --------------------------------
+  // Reject Request
+  // --------------------------------
+
   const handleReject = (id) => {
     const confirmed = window.confirm(
       "Are you sure you want to reject this return request?"
@@ -185,16 +413,23 @@ function Returns() {
     }
   };
 
-  // Complete approved return
+  // --------------------------------
+  // Complete Approved Return
+  // --------------------------------
+
   const handleComplete = (id) => {
     const confirmed = window.confirm(
-      "Mark this return request as completed?"
+      "Mark this return request as completed? The corresponding batch stock will be deducted."
     );
 
     if (confirmed) {
       updateStatus(id, "COMPLETED");
     }
   };
+
+  // --------------------------------
+  // Status Styling
+  // --------------------------------
 
   const getStatusStyle = (status) => {
     switch (status) {
@@ -215,11 +450,27 @@ function Returns() {
     }
   };
 
+  // --------------------------------
+  // Close Modal
+  // --------------------------------
+
+  const handleCloseModal = () => {
+    if (saving) return;
+
+    resetForm();
+    setShowModal(false);
+  };
+
+  // --------------------------------
+  // UI
+  // --------------------------------
+
   return (
     <div className="animate-entry space-y-8">
 
       {/* Page Heading */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+
         <div>
           <p className="text-xs font-mono uppercase tracking-widest text-gray-500 mb-2">
             Inventory Management / Returns
@@ -235,50 +486,58 @@ function Returns() {
         </div>
 
         <button
-          onClick={() => {
-            resetForm();
-            setShowModal(true);
-          }}
-          className="silver-btn flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-medium"
+          onClick={handleOpenModal}
+          disabled={batches.length === 0}
+          className="silver-btn flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-medium disabled:opacity-50"
         >
           <Plus size={17} />
           New Return Request
         </button>
+
       </div>
+
+      {/* Page Error */}
+      {pageError && (
+        <div className="bg-red-500/5 border border-red-500/20 rounded-xl p-4">
+          <p className="text-sm text-red-400">
+            {pageError}
+          </p>
+        </div>
+      )}
 
       {/* Statistics */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
 
         <StatCard
           title="Total Requests"
-          value={totalReturns}
+          value={loading ? "..." : totalReturns}
           icon={<RotateCcw size={19} />}
         />
 
         <StatCard
           title="Pending"
-          value={pendingReturns}
+          value={loading ? "..." : pendingReturns}
           icon={<Clock size={19} />}
           color="text-yellow-400"
         />
 
         <StatCard
           title="Approved"
-          value={approvedReturns}
+          value={loading ? "..." : approvedReturns}
           icon={<CheckCircle size={19} />}
           color="text-blue-400"
         />
 
         <StatCard
           title="Completed"
-          value={completedReturns}
+          value={loading ? "..." : completedReturns}
           icon={<Check size={19} />}
           color="text-green-400"
         />
 
         <StatCard
           title="Rejected"
-          value={rejectedReturns}
+          value={loading ? "..." : rejectedReturns}
           icon={<XCircle size={19} />}
           color="text-red-400"
         />
@@ -321,7 +580,7 @@ function Returns() {
             <select
               value={activeFilter}
               onChange={(e) => setActiveFilter(e.target.value)}
-              className="bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-gray-300 outline-none focus:border-white/30"
+              className="bg-[#111111] border border-white/10 rounded-lg px-4 py-2.5 text-sm text-gray-300 outline-none focus:border-white/30"
             >
               <option value="ALL">All Status</option>
               <option value="PENDING">Pending</option>
@@ -340,6 +599,7 @@ function Returns() {
 
             <thead>
               <tr className="border-b border-white/10 text-xs uppercase tracking-wider text-gray-500">
+
                 <th className="px-6 py-4 font-medium">Medicine</th>
                 <th className="px-6 py-4 font-medium">Batch Number</th>
                 <th className="px-6 py-4 font-medium">Quantity</th>
@@ -347,13 +607,24 @@ function Returns() {
                 <th className="px-6 py-4 font-medium">Request Date</th>
                 <th className="px-6 py-4 font-medium">Status</th>
                 <th className="px-6 py-4 font-medium">Actions</th>
+
               </tr>
             </thead>
 
             <tbody className="divide-y divide-white/5">
 
-              {filteredReturns.length > 0 ? (
+              {loading ? (
+
+                <tr>
+                  <td colSpan="7" className="px-6 py-16 text-center text-gray-400">
+                    Loading return requests...
+                  </td>
+                </tr>
+
+              ) : filteredReturns.length > 0 ? (
+
                 filteredReturns.map((item) => (
+
                   <tr
                     key={item.id}
                     className="hover:bg-white/5 transition-colors"
@@ -361,13 +632,13 @@ function Returns() {
 
                     <td className="px-6 py-4">
                       <p className="text-sm font-medium text-white">
-                        {item.medicine}
+                        {getReturnMedicine(item)}
                       </p>
                     </td>
 
                     <td className="px-6 py-4">
                       <span className="text-xs font-mono text-gray-400">
-                        {item.batchNumber}
+                        {getReturnBatchNumber(item)}
                       </span>
                     </td>
 
@@ -385,37 +656,38 @@ function Returns() {
 
                     <td className="px-6 py-4">
                       <span className="text-xs font-mono text-gray-400">
-                        {item.requestDate}
+                        {formatDate(item.created_at)}
                       </span>
                     </td>
 
                     <td className="px-6 py-4">
                       <span
-                        className={`inline-flex px-3 py-1 rounded-full border text-xs font-medium ${getStatusStyle(
-                          item.status
-                        )}`}
+                        className={`inline-flex px-3 py-1 rounded-full border text-xs font-medium ${getStatusStyle(item.status)}`}
                       >
                         {item.status}
                       </span>
                     </td>
 
                     <td className="px-6 py-4">
+
                       <div className="flex items-center gap-2">
 
                         {item.status === "PENDING" && (
                           <>
                             <button
                               onClick={() => handleApprove(item.id)}
+                              disabled={updatingId === item.id}
                               title="Approve"
-                              className="p-2 rounded-lg bg-green-500/10 text-green-400 hover:bg-green-500/20 transition-colors"
+                              className="p-2 rounded-lg bg-green-500/10 text-green-400 hover:bg-green-500/20 transition-colors disabled:opacity-40"
                             >
                               <Check size={16} />
                             </button>
 
                             <button
                               onClick={() => handleReject(item.id)}
+                              disabled={updatingId === item.id}
                               title="Reject"
-                              className="p-2 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors"
+                              className="p-2 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors disabled:opacity-40"
                             >
                               <X size={16} />
                             </button>
@@ -425,11 +697,14 @@ function Returns() {
                         {item.status === "APPROVED" && (
                           <button
                             onClick={() => handleComplete(item.id)}
+                            disabled={updatingId === item.id}
                             title="Mark as completed"
-                            className="flex items-center gap-2 px-3 py-2 rounded-lg bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 text-xs transition-colors"
+                            className="flex items-center gap-2 px-3 py-2 rounded-lg bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 text-xs transition-colors disabled:opacity-40"
                           >
                             <CheckCircle size={15} />
-                            Complete
+                            {updatingId === item.id
+                              ? "Updating..."
+                              : "Complete"}
                           </button>
                         )}
 
@@ -441,27 +716,36 @@ function Returns() {
                         )}
 
                       </div>
+
                     </td>
 
                   </tr>
+
                 ))
+
               ) : (
+
                 <tr>
                   <td colSpan="7" className="px-6 py-16 text-center">
+
                     <ArrowDownLeft
                       size={28}
                       className="mx-auto text-gray-600 mb-3"
                     />
 
                     <p className="text-sm text-gray-400">
-                      No return requests found.
+                      {pageError
+                        ? "Return requests could not be loaded."
+                        : "No return requests found."}
                     </p>
 
                     <p className="text-xs text-gray-600 mt-1">
                       Try changing your search or filter.
                     </p>
+
                   </td>
                 </tr>
+
               )}
 
             </tbody>
@@ -479,11 +763,13 @@ function Returns() {
 
       {/* Add Return Modal */}
       {showModal && (
+
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
 
           <div className="w-full max-w-lg glass rounded-2xl p-6">
 
             <div className="flex items-center justify-between mb-6">
+
               <div>
                 <h2 className="text-xl font-serif italic text-white">
                   New Return Request
@@ -495,43 +781,76 @@ function Returns() {
               </div>
 
               <button
-                onClick={() => {
-                  resetForm();
-                  setShowModal(false);
-                }}
-                className="p-2 rounded-lg hover:bg-white/10 text-gray-400"
+                onClick={handleCloseModal}
+                disabled={saving}
+                className="p-2 rounded-lg hover:bg-white/10 text-gray-400 disabled:opacity-40"
               >
                 <X size={19} />
               </button>
+
             </div>
 
             <form onSubmit={handleAddReturn} className="space-y-4">
 
-              <FormInput
-                label="Medicine Name"
-                name="medicine"
-                value={formData.medicine}
-                onChange={handleInputChange}
-                placeholder="e.g. Paracetamol"
-              />
+              {/* Medicine Batch */}
+              <div>
+                <label className="block text-xs text-gray-400 mb-2">
+                  Medicine / Batch
+                </label>
 
-              <FormInput
-                label="Batch Number"
-                name="batchNumber"
-                value={formData.batchNumber}
-                onChange={handleInputChange}
-                placeholder="e.g. PCM101"
-              />
+                <select
+                  name="batch"
+                  value={formData.batch}
+                  onChange={handleInputChange}
+                  required
+                  className="w-full bg-[#181818] border border-white/10 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-white/30"
+                >
+                  <option value="">Select medicine batch</option>
 
+                  {batches.map((batch) => (
+                    <option
+                      key={batch.id}
+                      value={batch.id}
+                      disabled={Number(batch.quantity) <= 0}
+                    >
+                      {getMedicineName(batch.medicine)}
+                      {" - "}
+                      {batch.batch_number}
+                      {" ("}
+                      {batch.quantity}
+                      {" units available)"}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Available Quantity */}
+              {selectedBatch && (
+                <div className="flex items-center gap-2 bg-white/5 rounded-xl p-3">
+                  <Package size={17} className="text-gray-400" />
+
+                  <p className="text-xs text-gray-400">
+                    Available stock:{" "}
+                    <span className="text-white font-medium">
+                      {selectedBatch.quantity} units
+                    </span>
+                  </p>
+                </div>
+              )}
+
+              {/* Quantity */}
               <FormInput
-                label="Quantity"
+                label="Return Quantity"
                 name="quantity"
                 type="number"
                 value={formData.quantity}
                 onChange={handleInputChange}
                 placeholder="Enter quantity"
+                min="1"
+                max={selectedBatch?.quantity}
               />
 
+              {/* Reason */}
               <div>
                 <label className="block text-xs text-gray-400 mb-2">
                   Return Reason
@@ -543,34 +862,36 @@ function Returns() {
                   onChange={handleInputChange}
                   rows="3"
                   placeholder="Explain why the medicine is being returned..."
+                  required
                   className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white outline-none resize-none focus:border-white/30"
                 />
               </div>
 
+              {/* Form Error */}
               {formError && (
-                <p className="text-sm text-red-400">
+                <p className="text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-xl p-3">
                   {formError}
                 </p>
               )}
 
+              {/* Form Buttons */}
               <div className="flex gap-3 pt-3">
 
                 <button
                   type="button"
-                  onClick={() => {
-                    resetForm();
-                    setShowModal(false);
-                  }}
-                  className="flex-1 px-4 py-3 rounded-xl border border-white/10 text-sm text-gray-400 hover:bg-white/5"
+                  onClick={handleCloseModal}
+                  disabled={saving}
+                  className="flex-1 px-4 py-3 rounded-xl border border-white/10 text-sm text-gray-400 hover:bg-white/5 disabled:opacity-40"
                 >
                   Cancel
                 </button>
 
                 <button
                   type="submit"
-                  className="flex-1 silver-btn px-4 py-3 rounded-xl text-sm font-medium"
+                  disabled={saving || batches.length === 0}
+                  className="flex-1 silver-btn px-4 py-3 rounded-xl text-sm font-medium disabled:opacity-50"
                 >
-                  Create Request
+                  {saving ? "Creating..." : "Create Request"}
                 </button>
 
               </div>
@@ -579,16 +900,26 @@ function Returns() {
 
           </div>
         </div>
+
       )}
 
     </div>
   );
 }
 
-// Reusable statistics card
-function StatCard({ title, value, icon, color = "text-white" }) {
+// --------------------------------
+// Reusable Statistics Card
+// --------------------------------
+
+function StatCard({
+  title,
+  value,
+  icon,
+  color = "text-white",
+}) {
   return (
     <div className="glass rounded-2xl p-5">
+
       <div className="flex items-center justify-between mb-4">
         <p className="text-xs text-gray-500">{title}</p>
         <span className={color}>{icon}</span>
@@ -597,11 +928,15 @@ function StatCard({ title, value, icon, color = "text-white" }) {
       <h3 className={`text-2xl font-medium ${color}`}>
         {value}
       </h3>
+
     </div>
   );
 }
 
-// Reusable form input
+// --------------------------------
+// Reusable Form Input
+// --------------------------------
+
 function FormInput({
   label,
   name,
@@ -609,9 +944,12 @@ function FormInput({
   onChange,
   placeholder,
   type = "text",
+  min,
+  max,
 }) {
   return (
     <div>
+
       <label className="block text-xs text-gray-400 mb-2">
         {label}
       </label>
@@ -622,8 +960,12 @@ function FormInput({
         value={value}
         onChange={onChange}
         placeholder={placeholder}
+        min={min}
+        max={max}
+        required
         className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-white/30"
       />
+
     </div>
   );
 }

@@ -1,51 +1,78 @@
 
+import { useEffect, useState } from "react";
+
 import {
   Pill,
   Boxes,
   RotateCcw,
   AlertTriangle,
   Clock,
-  Package
+  Package,
 } from "lucide-react";
 
 import StatCard from "../components/common/StatCard";
+import axiosInstance from "../api/axiosInstance";
 
 function Dashboard() {
+  const [dashboardData, setDashboardData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const fetchDashboardData = async () => {
+      try {
+        setLoading(true);
+        setError("");
+
+        const response = await axiosInstance.get("dashboard/");
+
+        setDashboardData(response.data);
+      } catch (err) {
+        console.error("Dashboard API Error:", err);
+
+        setError("Unable to load dashboard statistics.");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchDashboardData();
+  }, []);
 
   const statistics = [
     {
       title: "Total Medicines",
-      value: "120",
+      value: dashboardData?.total_medicines ?? 0,
       description: "REGISTERED MEDICINES",
       icon: Pill,
     },
     {
       title: "Total Batches",
-      value: "248",
+      value: dashboardData?.total_batches ?? 0,
       description: "INVENTORY BATCHES",
       icon: Boxes,
     },
     {
       title: "Pending Returns",
-      value: "08",
+      value: dashboardData?.pending_returns ?? 0,
       description: "AWAITING APPROVAL",
       icon: RotateCcw,
     },
     {
       title: "Expired Batches",
-      value: "03",
+      value: dashboardData?.expired_batches ?? 0,
       description: "REQUIRES ATTENTION",
       icon: AlertTriangle,
     },
     {
       title: "Expiring Soon",
-      value: "12",
+      value: dashboardData?.expiring_soon ?? 0,
       description: "WITHIN 30 DAYS",
       icon: Clock,
     },
     {
       title: "Low Stock",
-      value: "05",
+      value: dashboardData?.low_stock ?? 0,
       description: "BELOW STOCK LIMIT",
       icon: Package,
     },
@@ -69,6 +96,13 @@ function Dashboard() {
         </p>
       </section>
 
+      {/* Error Message */}
+      {error && (
+        <p className="text-sm text-red-400">
+          {error}
+        </p>
+      )}
+
       {/* Statistics Grid */}
       <section>
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
@@ -77,7 +111,7 @@ function Dashboard() {
             <StatCard
               key={item.title}
               title={item.title}
-              value={item.value}
+              value={loading ? "..." : item.value}
               description={item.description}
               icon={item.icon}
             />

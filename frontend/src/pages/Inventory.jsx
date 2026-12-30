@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import axiosInstance from "../api/axiosInstance";
+import { useAuth } from "../context/AuthContext";
 
 const initialForm = {
   medicine: "",
@@ -68,6 +69,7 @@ function getApiErrorMessage(error, fallback) {
 }
 
 function Inventory() {
+  const { isOwner } = useAuth();
   // Backend data
   const [batches, setBatches] = useState([]);
   const [medicines, setMedicines] = useState([]);
@@ -131,8 +133,36 @@ function Inventory() {
   }, []);
 
   useEffect(() => {
-    fetchInventoryData();
-  }, [fetchInventoryData]);
+    let active = true;
+
+    Promise.all([
+      axiosInstance.get("batches/"),
+      axiosInstance.get("medicines/"),
+      axiosInstance.get("suppliers/"),
+    ])
+      .then(([batchesResponse, medicinesResponse, suppliersResponse]) => {
+        if (!active) return;
+        setBatches(getListData(batchesResponse.data));
+        setMedicines(getListData(medicinesResponse.data));
+        setSuppliers(getListData(suppliersResponse.data));
+        setPageError("");
+      })
+      .catch((error) => {
+        if (!active) return;
+        console.error("Inventory Fetch Error:", error);
+        setPageError(
+          getApiErrorMessage(error, "Unable to load inventory data.")
+        );
+      })
+      .finally(() => {
+        if (!active) return;
+        setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // --------------------------------
   // Get Medicine and Supplier Names
@@ -171,6 +201,12 @@ function Inventory() {
   // --------------------------------
 
   const getBatchStatus = (batch) => {
+    const qty = Number(batch.quantity);
+
+    if (qty === 0) {
+      return "Out of Stock";
+    }
+
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
@@ -186,11 +222,11 @@ function Inventory() {
       return "Expired";
     }
 
-    if (difference <= 90) {
+    if (difference <= 30) {
       return "Expiring Soon";
     }
 
-    if (Number(batch.quantity) <= 10) {
+    if (qty < 20) {
       return "Low Stock";
     }
 
@@ -217,7 +253,7 @@ function Inventory() {
   ).length;
 
   const lowStockBatches = batches.filter(
-    (batch) => Number(batch.quantity) <= 10
+    (batch) => Number(batch.quantity) > 0 && Number(batch.quantity) < 20
   ).length;
 
   // --------------------------------
@@ -242,7 +278,7 @@ function Inventory() {
     } else if (activeFilter === "expiring") {
       matchesFilter = status === "Expiring Soon";
     } else if (activeFilter === "low") {
-      matchesFilter = Number(batch.quantity) <= 10;
+      matchesFilter = Number(batch.quantity) > 0 && Number(batch.quantity) < 20;
     }
 
     return matchesSearch && matchesFilter;
@@ -493,7 +529,7 @@ function Inventory() {
       return "bg-yellow-500/10 text-yellow-400 border-yellow-500/20";
     }
 
-    if (status === "Low Stock") {
+    if (status === "Low Stock" || status === "Out of Stock") {
       return "bg-orange-500/10 text-orange-400 border-orange-500/20";
     }
 
@@ -524,13 +560,15 @@ function Inventory() {
           </p>
         </div>
 
-        <button
-          onClick={handleAddBatch}
-          className="flex items-center justify-center gap-2 px-5 py-3 bg-white text-black rounded-xl text-sm font-semibold hover:bg-gray-200 transition"
-        >
-          <Plus size={17} />
-          Add Batch
-        </button>
+        {isOwner && (
+          <button
+            onClick={handleAddBatch}
+            className="flex items-center justify-center gap-2 px-5 py-3 bg-white text-black rounded-xl text-sm font-semibold hover:bg-gray-200 transition"
+          >
+            <Plus size={17} />
+            Add Batch
+          </button>
+        )}
 
       </section>
 
@@ -587,7 +625,7 @@ function Inventory() {
           </h2>
 
           <p className="text-xs text-gray-500 mt-2">
-            Within 90 days
+            Within 30 days
           </p>
         </div>
 
@@ -672,7 +710,7 @@ function Inventory() {
                 <th className="px-6 py-4">Purchase Price</th>
                 <th className="px-6 py-4">Selling Price</th>
                 <th className="px-6 py-4">Status</th>
-                <th className="px-6 py-4">Actions</th>
+                {isOwner && <th className="px-6 py-4">Actions</th>}
               </tr>
             </thead>
 
@@ -681,7 +719,7 @@ function Inventory() {
               {loading ? (
 
                 <tr>
-                  <td colSpan="8" className="px-6 py-16 text-center text-gray-400">
+                  <td colSpan={isOwner ? 8 : 7} className="px-6 py-16 text-center text-gray-400">
                     Loading inventory...
                   </td>
                 </tr>
@@ -720,7 +758,7 @@ function Inventory() {
                       <td className="px-6 py-5">
                         <span
                           className={`text-sm ${
-                            Number(batch.quantity) <= 10
+                            Number(batch.quantity) < 20
                               ? "text-orange-400"
                               : "text-gray-300"
                           }`}
@@ -745,28 +783,30 @@ function Inventory() {
                         </span>
                       </td>
 
-                      <td className="px-6 py-5">
-                        <div className="flex items-center gap-3">
+                      {isOwner && (
+                        <td className="px-6 py-5">
+                          <div className="flex items-center gap-3">
 
-                          <button
-                            onClick={() => handleEdit(batch)}
-                            title="Edit batch"
-                            className="text-gray-500 hover:text-white transition"
-                          >
-                            <Pencil size={16} />
-                          </button>
+                            <button
+                              onClick={() => handleEdit(batch)}
+                              title="Edit batch"
+                              className="text-gray-500 hover:text-white transition"
+                            >
+                              <Pencil size={16} />
+                            </button>
 
-                          <button
-                            onClick={() => handleDelete(batch.id)}
-                            title="Delete batch"
-                            disabled={deletingId === batch.id}
-                            className="text-gray-500 hover:text-red-400 transition disabled:opacity-40"
-                          >
-                            <Trash2 size={16} />
-                          </button>
+                            <button
+                              onClick={() => handleDelete(batch.id)}
+                              title="Delete batch"
+                              disabled={deletingId === batch.id}
+                              className="text-gray-500 hover:text-red-400 transition disabled:opacity-40"
+                            >
+                              <Trash2 size={16} />
+                            </button>
 
-                        </div>
-                      </td>
+                          </div>
+                        </td>
+                      )}
 
                     </tr>
                   );
@@ -775,7 +815,7 @@ function Inventory() {
               ) : (
 
                 <tr>
-                  <td colSpan="8" className="px-6 py-16 text-center">
+                  <td colSpan={isOwner ? 8 : 7} className="px-6 py-16 text-center">
 
                     <Package
                       size={30}

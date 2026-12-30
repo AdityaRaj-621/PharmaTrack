@@ -10,8 +10,10 @@ import {
 } from "lucide-react";
 
 import axiosInstance from "../api/axiosInstance";
+import { useAuth } from "../context/AuthContext";
 
 function Medicines() {
+  const { isOwner } = useAuth();
   // Modal state
   const [showModal, setShowModal] = useState(false);
 
@@ -77,8 +79,39 @@ function Medicines() {
   }, []);
 
   useEffect(() => {
-    fetchMedicines();
-  }, [fetchMedicines]);
+    let active = true;
+
+    axiosInstance
+      .get("medicines/")
+      .then((response) => {
+        if (!active) return;
+        const data = response.data;
+
+        if (Array.isArray(data)) {
+          setMedicines(data);
+        } else if (Array.isArray(data.results)) {
+          setMedicines(data.results);
+        } else {
+          throw new Error("Unexpected medicines API response.");
+        }
+        setPageError("");
+      })
+      .catch((error) => {
+        if (!active) return;
+        console.error("Fetch Medicines Error:", error);
+        setPageError(
+          getApiErrorMessage(error, "Unable to load medicines.")
+        );
+      })
+      .finally(() => {
+        if (!active) return;
+        setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // --------------------------------
   // API Error Handler
@@ -348,13 +381,15 @@ function Medicines() {
         </div>
 
         {/* Add Medicine */}
-        <button
-          onClick={handleOpenAddModal}
-          className="silver-btn flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold"
-        >
-          <Plus size={18} />
-          Add Medicine
-        </button>
+        {isOwner && (
+          <button
+            onClick={handleOpenAddModal}
+            className="silver-btn flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold"
+          >
+            <Plus size={18} />
+            Add Medicine
+          </button>
+        )}
 
       </section>
 
@@ -436,7 +471,7 @@ function Medicines() {
                 <th className="py-4 pr-4">STRENGTH</th>
                 <th className="py-4 pr-4">MANUFACTURER</th>
                 <th className="py-4 pr-4">UNIT</th>
-                <th className="py-4">ACTIONS</th>
+                {isOwner && <th className="py-4">ACTIONS</th>}
 
               </tr>
             </thead>
@@ -447,7 +482,7 @@ function Medicines() {
               {loading ? (
 
                 <tr>
-                  <td colSpan="6" className="text-center py-16 text-gray-500">
+                  <td colSpan={isOwner ? 6 : 5} className="text-center py-16 text-gray-500">
                     Loading medicines...
                   </td>
                 </tr>
@@ -481,30 +516,32 @@ function Medicines() {
                       {medicine.unit}
                     </td>
 
-                    <td className="py-5">
+                    {isOwner && (
+                      <td className="py-5">
 
-                      <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-3">
 
-                        <button
-                          title="Edit medicine"
-                          onClick={() => handleEdit(medicine)}
-                          className="text-gray-400 hover:text-white transition"
-                        >
-                          <Pencil size={16} />
-                        </button>
+                          <button
+                            title="Edit medicine"
+                            onClick={() => handleEdit(medicine)}
+                            className="text-gray-400 hover:text-white transition"
+                          >
+                            <Pencil size={16} />
+                          </button>
 
-                        <button
-                          title="Delete medicine"
-                          onClick={() => handleDelete(medicine.id)}
-                          disabled={deletingId === medicine.id}
-                          className="text-gray-400 hover:text-red-400 transition disabled:opacity-40"
-                        >
-                          <Trash2 size={16} />
-                        </button>
+                          <button
+                            title="Delete medicine"
+                            onClick={() => handleDelete(medicine.id)}
+                            disabled={deletingId === medicine.id}
+                            className="text-gray-400 hover:text-red-400 transition disabled:opacity-40"
+                          >
+                            <Trash2 size={16} />
+                          </button>
 
-                      </div>
+                        </div>
 
-                    </td>
+                      </td>
+                    )}
 
                   </tr>
 
@@ -514,7 +551,7 @@ function Medicines() {
 
                 <tr>
                   <td
-                    colSpan="6"
+                    colSpan={isOwner ? 6 : 5}
                     className="text-center py-16 text-gray-500"
                   >
 

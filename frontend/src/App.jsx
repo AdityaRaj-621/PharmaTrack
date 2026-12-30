@@ -1,5 +1,4 @@
-
-import { BrowserRouter, Routes, Route , Outlet} from "react-router-dom";
+import { BrowserRouter, Routes, Route, Outlet, Navigate } from "react-router-dom";
 
 import { AuthProvider } from "./context/AuthContext";
 import ProtectedRoute from "./components/ProtectedRoute";
@@ -28,7 +27,7 @@ function App() {
           <Route element={<ProtectedRoute />}>
             <Route
               element={
-                <MainLayout title="Dashboard">
+                <MainLayout>
                   <Outlet />
                 </MainLayout>
               }
@@ -42,6 +41,9 @@ function App() {
               <Route path="/settings" element={<Settings />} />
             </Route>
           </Route>
+
+          {/* Fallback */}
+          <Route path="*" element={<Navigate to="/" replace />} />
 
         </Routes>
       </BrowserRouter>

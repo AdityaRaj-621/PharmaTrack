@@ -1,4 +1,3 @@
-
 import {
   LayoutDashboard,
   Pill,
@@ -11,7 +10,8 @@ import {
   Cross,
 } from "lucide-react";
 
-import { NavLink } from "react-router-dom";
+import { NavLink, useNavigate } from "react-router-dom";
+import { useAuth } from "../../context/AuthContext";
 
 const navigation = [
   {
@@ -27,15 +27,23 @@ const navigation = [
   {
     title: "MANAGEMENT",
     items: [
-      { name: "Staff", icon: Users, path: "/staff" },
+      { name: "Staff", icon: Users, path: "/staff", ownerOnly: true },
       { name: "Settings", icon: Settings, path: "/settings" },
     ],
   },
 ];
 
 function Sidebar() {
+  const { user, isOwner, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const handleLogout = () => {
+    logout();
+    navigate("/login", { replace: true });
+  };
+
   return (
-    <aside className="w-64 min-h-screen border-r border-white/10 bg-[#0D0D0D] flex flex-col p-6">
+    <aside className="w-64 shrink-0 min-h-screen border-r border-white/10 bg-[#0D0D0D] hidden md:flex flex-col p-6">
 
       {/* Brand */}
       <div className="flex items-center gap-3 mb-12">
@@ -56,40 +64,48 @@ function Sidebar() {
 
       {/* Navigation */}
       <div className="flex-1 space-y-10">
-        {navigation.map((section) => (
-          <div key={section.title}>
-            <p className="font-mono text-[10px] tracking-[0.25em] text-gray-500 mb-4">
-              {section.title}
-            </p>
+        {navigation.map((section) => {
+          const visibleItems = section.items.filter(
+            (item) => !item.ownerOnly || isOwner
+          );
 
-            <div className="space-y-2">
-              {section.items.map((item) => {
-                const Icon = item.icon;
+          if (visibleItems.length === 0) return null;
 
-                return (
-                  <NavLink
-                    key={item.name}
-                    to={item.path}
-                    end={item.path === "/"}
-                    className={({ isActive }) =>
-                      `w-full flex items-center gap-3 px-3 py-3 rounded-lg transition-all duration-300 text-left ${
-                        isActive
-                          ? "bg-white text-black"
-                          : "text-gray-400 hover:text-white hover:bg-white/5"
-                      }`
-                    }
-                  >
-                    <Icon size={18} strokeWidth={1.6} />
+          return (
+            <div key={section.title}>
+              <p className="font-mono text-[10px] tracking-[0.25em] text-gray-500 mb-4">
+                {section.title}
+              </p>
 
-                    <span className="font-sans text-sm">
-                      {item.name}
-                    </span>
-                  </NavLink>
-                );
-              })}
+              <div className="space-y-2">
+                {visibleItems.map((item) => {
+                  const Icon = item.icon;
+
+                  return (
+                    <NavLink
+                      key={item.name}
+                      to={item.path}
+                      end={item.path === "/"}
+                      className={({ isActive }) =>
+                        `w-full flex items-center gap-3 px-3 py-3 rounded-lg transition-all duration-300 text-left ${
+                          isActive
+                            ? "bg-white text-black"
+                            : "text-gray-400 hover:text-white hover:bg-white/5"
+                        }`
+                      }
+                    >
+                      <Icon size={18} strokeWidth={1.6} />
+
+                      <span className="font-sans text-sm">
+                        {item.name}
+                      </span>
+                    </NavLink>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* User Profile */}
@@ -99,15 +115,25 @@ function Sidebar() {
             <Users size={17} />
           </div>
 
-          <div className="flex-1">
-            <p className="text-sm font-medium">Store Owner</p>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium truncate">
+              {user?.username || "Authenticated User"}
+            </p>
 
             <p className="font-mono text-[9px] text-gray-500 tracking-widest">
-              OWNER ACCOUNT
+              {user?.role === "OWNER" ? "OWNER ACCOUNT" : "STAFF ACCOUNT"}
             </p>
           </div>
 
-          <LogOut size={17} className="text-gray-500" />
+          <button
+            type="button"
+            onClick={handleLogout}
+            aria-label="Sign out"
+            title="Sign out"
+            className="text-gray-500 hover:text-white transition p-1"
+          >
+            <LogOut size={17} />
+          </button>
         </div>
       </div>
 

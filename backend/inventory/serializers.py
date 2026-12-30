@@ -71,6 +71,18 @@ class MedicineBatchSerializer(serializers.ModelSerializer):
             getattr(self.instance, 'selling_price', None)
         )
 
+        if purchase_price is not None and purchase_price < 0:
+            raise serializers.ValidationError({
+                'purchase_price':
+                'Purchase price cannot be negative.'
+            })
+
+        if selling_price is not None and selling_price < 0:
+            raise serializers.ValidationError({
+                'selling_price':
+                'Selling price cannot be negative.'
+            })
+
         if (
             purchase_price is not None
             and selling_price is not None

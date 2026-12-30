@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 
 import axiosInstance from "../api/axiosInstance";
+import { useAuth } from "../context/AuthContext";
 
 // Initial form values
 const initialForm = {
@@ -72,6 +73,7 @@ function getApiErrorMessage(error, fallback) {
 }
 
 function Suppliers() {
+  const { isOwner } = useAuth();
   // Backend data
   const [suppliers, setSuppliers] = useState([]);
 
@@ -130,8 +132,31 @@ function Suppliers() {
   }, []);
 
   useEffect(() => {
-    fetchSuppliers();
-  }, [fetchSuppliers]);
+    let active = true;
+
+    axiosInstance
+      .get("suppliers/")
+      .then((response) => {
+        if (!active) return;
+        setSuppliers(getListData(response.data));
+        setPageError("");
+      })
+      .catch((error) => {
+        if (!active) return;
+        console.error("Fetch Suppliers Error:", error);
+        setPageError(
+          getApiErrorMessage(error, "Unable to load suppliers.")
+        );
+      })
+      .finally(() => {
+        if (!active) return;
+        setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // --------------------------------
   // Statistics
@@ -413,13 +438,15 @@ function Suppliers() {
           </p>
         </div>
 
-        <button
-          onClick={handleAddSupplier}
-          className="flex items-center justify-center gap-2 px-5 py-3 bg-white text-black rounded-xl text-sm font-semibold hover:bg-gray-200 transition"
-        >
-          <Plus size={17} />
-          Add Supplier
-        </button>
+        {isOwner && (
+          <button
+            onClick={handleAddSupplier}
+            className="flex items-center justify-center gap-2 px-5 py-3 bg-white text-black rounded-xl text-sm font-semibold hover:bg-gray-200 transition"
+          >
+            <Plus size={17} />
+            Add Supplier
+          </button>
+        )}
 
       </section>
 
@@ -617,22 +644,26 @@ function Suppliers() {
                           <Eye size={16} />
                         </button>
 
-                        <button
-                          onClick={() => handleEdit(supplier)}
-                          title="Edit supplier"
-                          className="text-gray-500 hover:text-white transition"
-                        >
-                          <Pencil size={16} />
-                        </button>
+                        {isOwner && (
+                          <>
+                            <button
+                              onClick={() => handleEdit(supplier)}
+                              title="Edit supplier"
+                              className="text-gray-500 hover:text-white transition"
+                            >
+                              <Pencil size={16} />
+                            </button>
 
-                        <button
-                          onClick={() => handleDelete(supplier.id)}
-                          title="Delete supplier"
-                          disabled={deletingId === supplier.id}
-                          className="text-gray-500 hover:text-red-400 transition disabled:opacity-40"
-                        >
-                          <Trash2 size={16} />
-                        </button>
+                            <button
+                              onClick={() => handleDelete(supplier.id)}
+                              title="Delete supplier"
+                              disabled={deletingId === supplier.id}
+                              className="text-gray-500 hover:text-red-400 transition disabled:opacity-40"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </>
+                        )}
 
                       </div>
 
@@ -951,13 +982,15 @@ function Suppliers() {
 
               <div className="flex justify-end gap-3 pt-4 border-t border-white/10">
 
-                <button
-                  onClick={() => handleEdit(selectedSupplier)}
-                  className="flex items-center gap-2 px-4 py-3 bg-white text-black rounded-xl text-sm font-semibold hover:bg-gray-200 transition"
-                >
-                  <Pencil size={15} />
-                  Edit Supplier
-                </button>
+                {isOwner && (
+                  <button
+                    onClick={() => handleEdit(selectedSupplier)}
+                    className="flex items-center gap-2 px-4 py-3 bg-white text-black rounded-xl text-sm font-semibold hover:bg-gray-200 transition"
+                  >
+                    <Pencil size={15} />
+                    Edit Supplier
+                  </button>
+                )}
 
                 <button
                   onClick={() => setSelectedSupplier(null)}

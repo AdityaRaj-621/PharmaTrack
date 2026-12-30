@@ -1,4 +1,3 @@
-
 import { useState } from "react";
 import {
   Store,
@@ -8,143 +7,110 @@ import {
   Save,
   Lock,
   Mail,
-  Phone,
-  MapPin,
   ShieldCheck,
   AlertTriangle,
   Package,
   RotateCcw,
   CheckCircle,
+  Info,
 } from "lucide-react";
 
+import axiosInstance from "../api/axiosInstance";
+import { useAuth } from "../context/AuthContext";
+
+function getApiErrorMessage(error, fallback) {
+  const data = error.response?.data;
+
+  if (!data) return fallback;
+  if (typeof data === "string") return data;
+  if (data.detail) return data.detail;
+
+  if (typeof data === "object") {
+    return Object.entries(data)
+      .map(([field, messages]) => {
+        const message = Array.isArray(messages) ? messages.join(" ") : messages;
+        return `${field}: ${message}`;
+      })
+      .join(" ");
+  }
+
+  return fallback;
+}
+
 function Settings() {
-  const [activeTab, setActiveTab] = useState("store");
+  const { user } = useAuth();
+  const [activeTab, setActiveTab] = useState("account");
   const [savedMessage, setSavedMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  const [storeData, setStoreData] = useState({
-    storeName: "PharmaTrack Medical Store",
-    ownerName: "Rahul Sharma",
-    email: "pharmatrack@gmail.com",
-    phone: "9876543210",
-    address: "Kochi, Kerala, India",
-  });
-
-  const [accountData, setAccountData] = useState({
-    name: "Rahul Sharma",
-    email: "rahul@gmail.com",
+  const [passwordData, setPasswordData] = useState({
     currentPassword: "",
     newPassword: "",
     confirmPassword: "",
   });
 
-  const [notifications, setNotifications] = useState({
-    expiryAlerts: true,
-    lowStockAlerts: true,
-    returnAlerts: true,
-    dailySummary: false,
-  });
-
-  const [preferences, setPreferences] = useState({
-    currency: "INR",
-    dateFormat: "DD/MM/YYYY",
-    dashboardView: "OVERVIEW",
-  });
-
   const tabs = [
-    { id: "store", label: "Store Profile", icon: Store },
     { id: "account", label: "Account", icon: User },
+    { id: "store", label: "Store Profile", icon: Store },
     { id: "notifications", label: "Notifications", icon: Bell },
     { id: "preferences", label: "Preferences", icon: SlidersHorizontal },
   ];
 
-  const showSavedMessage = (message) => {
-    setSavedMessage(message);
-
-    window.setTimeout(() => {
-      setSavedMessage("");
-    }, 3000);
-  };
-
-  const handleStoreChange = (e) => {
+  const handlePasswordChange = (e) => {
     const { name, value } = e.target;
-
-    setStoreData((prev) => ({
+    setPasswordData((prev) => ({
       ...prev,
       [name]: value,
     }));
+    setErrorMessage("");
+    setSavedMessage("");
   };
 
-  const handleAccountChange = (e) => {
-    const { name, value } = e.target;
-
-    setAccountData((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
-  };
-
-  const handleNotificationChange = (name) => {
-    setNotifications((prev) => ({
-      ...prev,
-      [name]: !prev[name],
-    }));
-  };
-
-  const handlePreferenceChange = (e) => {
-    const { name, value } = e.target;
-
-    setPreferences((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
-  };
-
-  const handleAccountSave = (e) => {
+  const handleAccountSave = async (e) => {
     e.preventDefault();
+    setErrorMessage("");
+    setSavedMessage("");
 
-    if (
-      accountData.newPassword &&
-      accountData.newPassword !== accountData.confirmPassword
-    ) {
-      setSavedMessage("New passwords do not match.");
+    if (!passwordData.currentPassword || !passwordData.newPassword) {
+      setErrorMessage("Please enter your current and new password.");
       return;
     }
 
-    if (
-      accountData.newPassword &&
-      accountData.newPassword.length < 8
-    ) {
-      setSavedMessage("Password must contain at least 8 characters.");
+    if (passwordData.newPassword !== passwordData.confirmPassword) {
+      setErrorMessage("New passwords do not match.");
       return;
     }
 
-    if (
-      accountData.newPassword &&
-      !accountData.currentPassword
-    ) {
-      setSavedMessage("Enter your current password first.");
+    if (passwordData.newPassword.length < 8) {
+      setErrorMessage("Password must contain at least 8 characters.");
       return;
     }
 
-    setAccountData((prev) => ({
-      ...prev,
-      currentPassword: "",
-      newPassword: "",
-      confirmPassword: "",
-    }));
+    try {
+      setSaving(true);
 
-    showSavedMessage("Account settings saved successfully.");
-  };
+      const response = await axiosInstance.post("auth/change-password/", {
+        current_password: passwordData.currentPassword,
+        new_password: passwordData.newPassword,
+      });
 
-  const handleSave = (e) => {
-    e.preventDefault();
+      setPasswordData({
+        currentPassword: "",
+        newPassword: "",
+        confirmPassword: "",
+      });
 
-    if (activeTab === "store") {
-      showSavedMessage("Store profile saved successfully.");
-    } else if (activeTab === "preferences") {
-      showSavedMessage("Preferences saved successfully.");
-    } else if (activeTab === "notifications") {
-      showSavedMessage("Notification settings saved successfully.");
+      setSavedMessage(
+        response.data?.detail || "Password updated successfully."
+      );
+    } catch (error) {
+      console.error("Change Password Error:", error);
+      setErrorMessage(
+        getApiErrorMessage(error, "Unable to update password.")
+      );
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -162,17 +128,22 @@ function Settings() {
         </h1>
 
         <p className="text-sm text-gray-500 mt-2">
-          Manage your pharmacy information and application preferences.
+          Manage your account credentials and review configuration status.
         </p>
       </div>
 
-      {/* Saved Message */}
+      {/* Feedback Messages */}
       {savedMessage && (
         <div className="flex items-center gap-3 rounded-xl border border-green-500/20 bg-green-500/10 px-4 py-3">
           <CheckCircle size={18} className="text-green-400" />
-          <p className="text-sm text-green-400">
-            {savedMessage}
-          </p>
+          <p className="text-sm text-green-400">{savedMessage}</p>
+        </div>
+      )}
+
+      {errorMessage && (
+        <div className="flex items-center gap-3 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3">
+          <AlertTriangle size={18} className="text-red-400" />
+          <p className="text-sm text-red-400">{errorMessage}</p>
         </div>
       )}
 
@@ -193,9 +164,11 @@ function Settings() {
               return (
                 <button
                   key={tab.id}
+                  type="button"
                   onClick={() => {
                     setActiveTab(tab.id);
                     setSavedMessage("");
+                    setErrorMessage("");
                   }}
                   className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm transition-colors ${
                     activeTab === tab.id
@@ -215,93 +188,42 @@ function Settings() {
         {/* Main Settings Content */}
         <div className="lg:col-span-3 glass rounded-2xl p-6">
 
-          {/* Store Profile */}
-          {activeTab === "store" && (
-            <form onSubmit={handleSave} className="space-y-6">
-
-              <SectionHeading
-                title="Store Profile"
-                description="Manage your pharmacy's basic information."
-              />
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-
-                <FormInput
-                  label="Store Name"
-                  name="storeName"
-                  value={storeData.storeName}
-                  onChange={handleStoreChange}
-                  icon={<Store size={16} />}
-                />
-
-                <FormInput
-                  label="Owner Name"
-                  name="ownerName"
-                  value={storeData.ownerName}
-                  onChange={handleStoreChange}
-                  icon={<User size={16} />}
-                />
-
-                <FormInput
-                  label="Email Address"
-                  name="email"
-                  value={storeData.email}
-                  onChange={handleStoreChange}
-                  icon={<Mail size={16} />}
-                  type="email"
-                />
-
-                <FormInput
-                  label="Phone Number"
-                  name="phone"
-                  value={storeData.phone}
-                  onChange={handleStoreChange}
-                  icon={<Phone size={16} />}
-                />
-
-                <div className="md:col-span-2">
-                  <FormInput
-                    label="Store Address"
-                    name="address"
-                    value={storeData.address}
-                    onChange={handleStoreChange}
-                    icon={<MapPin size={16} />}
-                  />
-                </div>
-
-              </div>
-
-              <SaveButton />
-            </form>
-          )}
-
           {/* Account Settings */}
           {activeTab === "account" && (
             <form onSubmit={handleAccountSave} className="space-y-6">
 
               <SectionHeading
                 title="Account Settings"
-                description="Manage your personal account and password."
+                description="Your authenticated profile is loaded from Django. Update your password below."
               />
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
 
                 <FormInput
-                  label="Full Name"
-                  name="name"
-                  value={accountData.name}
-                  onChange={handleAccountChange}
+                  label="Username"
+                  name="username"
+                  value={user?.username || ""}
+                  disabled
                   icon={<User size={16} />}
                 />
 
                 <FormInput
-                  label="Email Address"
-                  name="email"
-                  value={accountData.email}
-                  onChange={handleAccountChange}
-                  icon={<Mail size={16} />}
-                  type="email"
+                  label="Role"
+                  name="role"
+                  value={user?.role || ""}
+                  disabled
+                  icon={<ShieldCheck size={16} />}
                 />
+
+                <div className="md:col-span-2">
+                  <FormInput
+                    label="Email Address"
+                    name="email"
+                    value={user?.email || "Not provided"}
+                    disabled
+                    icon={<Mail size={16} />}
+                  />
+                </div>
 
               </div>
 
@@ -313,7 +235,7 @@ function Settings() {
                   </h3>
 
                   <p className="text-xs text-gray-500 mt-1">
-                    Leave password fields empty if you do not want to change it.
+                    Validated securely by Django password validators.
                   </p>
                 </div>
 
@@ -322,140 +244,122 @@ function Settings() {
                   <FormInput
                     label="Current Password"
                     name="currentPassword"
-                    value={accountData.currentPassword}
-                    onChange={handleAccountChange}
+                    value={passwordData.currentPassword}
+                    onChange={handlePasswordChange}
                     type="password"
+                    placeholder="Enter current password"
                     icon={<Lock size={16} />}
+                    required
                   />
 
                   <FormInput
                     label="New Password"
                     name="newPassword"
-                    value={accountData.newPassword}
-                    onChange={handleAccountChange}
+                    value={passwordData.newPassword}
+                    onChange={handlePasswordChange}
                     type="password"
+                    placeholder="Enter new password"
                     icon={<Lock size={16} />}
+                    required
                   />
 
                   <FormInput
                     label="Confirm New Password"
                     name="confirmPassword"
-                    value={accountData.confirmPassword}
-                    onChange={handleAccountChange}
+                    value={passwordData.confirmPassword}
+                    onChange={handlePasswordChange}
                     type="password"
+                    placeholder="Re-enter new password"
                     icon={<Lock size={16} />}
+                    required
                   />
 
                 </div>
               </div>
 
-              <SaveButton />
+              <div className="flex justify-end pt-4 border-t border-white/10">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="silver-btn flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-medium disabled:opacity-50"
+                >
+                  <Save size={16} />
+                  {saving ? "Updating..." : "Update Password"}
+                </button>
+              </div>
             </form>
           )}
 
-          {/* Notifications */}
-          {activeTab === "notifications" && (
-            <form onSubmit={handleSave} className="space-y-6">
+          {/* Store Profile (Not yet persisted) */}
+          {activeTab === "store" && (
+            <div className="space-y-6">
+              <SectionHeading
+                title="Store Profile"
+                description="Single medical store profile configuration."
+              />
 
+              <UnavailableBanner text="Store profile persistence is not implemented in the backend yet. No editable fields are saved here to avoid losing changes on refresh." />
+            </div>
+          )}
+
+          {/* Notifications (Not yet persisted) */}
+          {activeTab === "notifications" && (
+            <div className="space-y-6">
               <SectionHeading
                 title="Notifications"
-                description="Choose which alerts you want to receive."
+                description="Dashboard currently computes live alerts directly from inventory and return records."
               />
 
-              <div className="space-y-3">
+              <UnavailableBanner text="Notification preferences and email summaries are not yet backed by the API." />
 
-                <ToggleSetting
+              <div className="space-y-3 opacity-70">
+                <ReadOnlyRow
                   icon={<AlertTriangle size={18} />}
                   title="Medicine Expiry Alerts"
-                  description="Get notified when medicine batches are nearing expiry."
-                  checked={notifications.expiryAlerts}
-                  onChange={() => handleNotificationChange("expiryAlerts")}
+                  description="Active on Dashboard for batches expiring within 30 days."
                 />
-
-                <ToggleSetting
+                <ReadOnlyRow
                   icon={<Package size={18} />}
                   title="Low Stock Alerts"
-                  description="Get notified when medicine quantities fall below the threshold."
-                  checked={notifications.lowStockAlerts}
-                  onChange={() => handleNotificationChange("lowStockAlerts")}
+                  description="Active on Dashboard for batches below 20 units."
                 />
-
-                <ToggleSetting
+                <ReadOnlyRow
                   icon={<RotateCcw size={18} />}
                   title="Return Request Alerts"
-                  description="Receive notifications about pending medicine returns."
-                  checked={notifications.returnAlerts}
-                  onChange={() => handleNotificationChange("returnAlerts")}
+                  description="Active on Dashboard for pending return requests."
                 />
-
-                <ToggleSetting
-                  icon={<Mail size={18} />}
-                  title="Daily Summary"
-                  description="Receive a daily summary of inventory activity."
-                  checked={notifications.dailySummary}
-                  onChange={() => handleNotificationChange("dailySummary")}
-                />
-
               </div>
-
-              <SaveButton />
-            </form>
+            </div>
           )}
 
-          {/* Preferences */}
+          {/* Preferences (Not yet persisted) */}
           {activeTab === "preferences" && (
-            <form onSubmit={handleSave} className="space-y-6">
-
+            <div className="space-y-6">
               <SectionHeading
                 title="Application Preferences"
-                description="Customize how information is displayed."
+                description="Current display defaults used across PharmaTrack."
               />
 
-              <div className="space-y-5">
+              <UnavailableBanner text="User-configurable display preferences are not persisted in the backend yet." />
 
-                <SelectSetting
-                  label="Currency"
-                  description="Select the currency used for prices."
-                  name="currency"
-                  value={preferences.currency}
-                  onChange={handlePreferenceChange}
-                  options={[
-                    { value: "INR", label: "Indian Rupee (₹)" },
-                    { value: "USD", label: "US Dollar ($)" },
-                    { value: "EUR", label: "Euro (€)" },
-                  ]}
+              <div className="space-y-3 opacity-70">
+                <ReadOnlyRow
+                  icon={<SlidersHorizontal size={18} />}
+                  title="Currency"
+                  description="Indian Rupee (₹) — default."
                 />
-
-                <SelectSetting
-                  label="Date Format"
-                  description="Choose how dates appear throughout the application."
-                  name="dateFormat"
-                  value={preferences.dateFormat}
-                  onChange={handlePreferenceChange}
-                  options={[
-                    { value: "DD/MM/YYYY", label: "DD/MM/YYYY" },
-                    { value: "MM/DD/YYYY", label: "MM/DD/YYYY" },
-                    { value: "YYYY-MM-DD", label: "YYYY-MM-DD" },
-                  ]}
+                <ReadOnlyRow
+                  icon={<SlidersHorizontal size={18} />}
+                  title="Date Format"
+                  description="en-IN (DD/MM/YYYY) — default."
                 />
-
-                <SelectSetting
-                  label="Dashboard View"
-                  description="Choose the default dashboard layout."
-                  name="dashboardView"
-                  value={preferences.dashboardView}
-                  onChange={handlePreferenceChange}
-                  options={[
-                    { value: "OVERVIEW", label: "Overview" },
-                    { value: "INVENTORY", label: "Inventory Focus" },
-                    { value: "ALERTS", label: "Alerts Focus" },
-                  ]}
+                <ReadOnlyRow
+                  icon={<SlidersHorizontal size={18} />}
+                  title="Dashboard Thresholds"
+                  description="Expiring soon: within 30 days · Low stock: below 20 units."
                 />
-
               </div>
-
-              <SaveButton />
-            </form>
+            </div>
           )}
 
         </div>
@@ -471,13 +375,35 @@ function Settings() {
           </h3>
 
           <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-            Your account settings and access permissions will be protected
-            through Django authentication and role-based permissions
-            when backend integration is completed.
+            Authentication uses Django REST Framework SimpleJWT with OWNER and
+            STAFF role-based permissions enforced on the backend. Access and
+            refresh tokens are stored in localStorage for local development;
+            consider HttpOnly cookies before production deployment.
           </p>
         </div>
       </div>
 
+    </div>
+  );
+}
+
+function UnavailableBanner({ text }) {
+  return (
+    <div className="flex items-start gap-3 rounded-xl border border-white/10 bg-white/5 p-4">
+      <Info size={18} className="text-gray-400 shrink-0 mt-0.5" />
+      <p className="text-xs text-gray-400 leading-relaxed">{text}</p>
+    </div>
+  );
+}
+
+function ReadOnlyRow({ icon, title, description }) {
+  return (
+    <div className="flex items-start gap-3 p-4 rounded-xl border border-white/10 bg-white/5">
+      <span className="text-gray-400 mt-0.5">{icon}</span>
+      <div>
+        <h3 className="text-sm text-white">{title}</h3>
+        <p className="text-xs text-gray-500 mt-1">{description}</p>
+      </div>
     </div>
   );
 }
@@ -506,6 +432,8 @@ function FormInput({
   placeholder,
   type = "text",
   icon,
+  disabled = false,
+  required = false,
 }) {
   return (
     <div>
@@ -526,112 +454,13 @@ function FormInput({
           value={value}
           onChange={onChange}
           placeholder={placeholder}
-          className={`w-full bg-white/5 border border-white/10 rounded-xl py-3 pr-4 text-sm text-white outline-none focus:border-white/30 ${
+          disabled={disabled}
+          required={required}
+          className={`w-full bg-white/5 border border-white/10 rounded-xl py-3 pr-4 text-sm text-white outline-none focus:border-white/30 disabled:opacity-60 disabled:cursor-not-allowed ${
             icon ? "pl-10" : "pl-4"
           }`}
         />
       </div>
-    </div>
-  );
-}
-
-// Save button
-function SaveButton() {
-  return (
-    <div className="flex justify-end pt-4 border-t border-white/10">
-      <button
-        type="submit"
-        className="silver-btn flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-medium"
-      >
-        <Save size={16} />
-        Save Changes
-      </button>
-    </div>
-  );
-}
-
-// Toggle setting
-function ToggleSetting({
-  icon,
-  title,
-  description,
-  checked,
-  onChange,
-}) {
-  return (
-    <div className="flex items-center justify-between gap-4 p-4 rounded-xl border border-white/10 bg-white/5">
-
-      <div className="flex items-start gap-3">
-        <span className="text-gray-400 mt-1">
-          {icon}
-        </span>
-
-        <div>
-          <h3 className="text-sm text-white">
-            {title}
-          </h3>
-
-          <p className="text-xs text-gray-500 mt-1">
-            {description}
-          </p>
-        </div>
-      </div>
-
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        onClick={onChange}
-        className={`relative w-11 h-6 shrink-0 rounded-full transition-colors ${
-          checked ? "bg-white" : "bg-gray-700"
-        }`}
-      >
-        <span
-          className={`absolute top-1 w-4 h-4 rounded-full transition-all ${
-            checked
-              ? "left-6 bg-black"
-              : "left-1 bg-white"
-          }`}
-        />
-      </button>
-
-    </div>
-  );
-}
-
-// Reusable select setting
-function SelectSetting({
-  label,
-  description,
-  name,
-  value,
-  onChange,
-  options,
-}) {
-  return (
-    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-      <div>
-        <h3 className="text-sm text-white">
-          {label}
-        </h3>
-
-        <p className="text-xs text-gray-500 mt-1">
-          {description}
-        </p>
-      </div>
-
-      <select
-        name={name}
-        value={value}
-        onChange={onChange}
-        className="w-full sm:w-64 bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-gray-300 outline-none focus:border-white/30"
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
     </div>
   );
 }

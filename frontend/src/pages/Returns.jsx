@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import axiosInstance from "../api/axiosInstance";
+import { useAuth } from "../context/AuthContext";
 
 // --------------------------------
 // API Helpers
@@ -79,6 +80,7 @@ const initialForm = {
 };
 
 function Returns() {
+  const { isOwner } = useAuth();
   // Backend data
   const [returns, setReturns] = useState([]);
   const [batches, setBatches] = useState([]);
@@ -146,8 +148,36 @@ function Returns() {
   }, []);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    let active = true;
+
+    Promise.all([
+      axiosInstance.get("returns/"),
+      axiosInstance.get("batches/"),
+      axiosInstance.get("medicines/"),
+    ])
+      .then(([returnsResponse, batchesResponse, medicinesResponse]) => {
+        if (!active) return;
+        setReturns(getListData(returnsResponse.data));
+        setBatches(getListData(batchesResponse.data));
+        setMedicines(getListData(medicinesResponse.data));
+        setPageError("");
+      })
+      .catch((error) => {
+        if (!active) return;
+        console.error("Fetch Returns Error:", error);
+        setPageError(
+          getApiErrorMessage(error, "Unable to load return requests.")
+        );
+      })
+      .finally(() => {
+        if (!active) return;
+        setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // --------------------------------
   // Resolve Batch Information
@@ -672,7 +702,7 @@ function Returns() {
 
                       <div className="flex items-center gap-2">
 
-                        {item.status === "PENDING" && (
+                        {isOwner && item.status === "PENDING" && (
                           <>
                             <button
                               onClick={() => handleApprove(item.id)}
@@ -694,7 +724,7 @@ function Returns() {
                           </>
                         )}
 
-                        {item.status === "APPROVED" && (
+                        {isOwner && item.status === "APPROVED" && (
                           <button
                             onClick={() => handleComplete(item.id)}
                             disabled={updatingId === item.id}
@@ -708,10 +738,11 @@ function Returns() {
                           </button>
                         )}
 
-                        {(item.status === "REJECTED" ||
+                        {(!isOwner ||
+                          item.status === "REJECTED" ||
                           item.status === "COMPLETED") && (
                           <span className="text-xs text-gray-600">
-                            No actions
+                            {isOwner ? "No actions" : "Owner only"}
                           </span>
                         )}
 

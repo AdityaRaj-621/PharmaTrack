@@ -1,5 +1,4 @@
-
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Users,
   UserCheck,
@@ -7,258 +6,304 @@ import {
   Search,
   Plus,
   Pencil,
-  Trash2,
   X,
   ShieldCheck,
+  ShieldAlert,
   Mail,
-  Phone,
-  MapPin,
 } from "lucide-react";
 
-function Staff() {
-  const [staff, setStaff] = useState([
-    {
-      id: 1,
-      name: "Rahul Sharma",
-      email: "rahul@gmail.com",
-      phone: "9876543210",
-      role: "OWNER",
-      status: "ACTIVE",
-      address: "Kochi, Kerala",
-      joinedDate: "2026-01-10",
-    },
-    {
-      id: 2,
-      name: "Amit Kumar",
-      email: "amit@gmail.com",
-      phone: "9876543211",
-      role: "STAFF",
-      status: "ACTIVE",
-      address: "Patna, Bihar",
-      joinedDate: "2026-03-15",
-    },
-    {
-      id: 3,
-      name: "Priya Singh",
-      email: "priya@gmail.com",
-      phone: "9876543212",
-      role: "STAFF",
-      status: "ACTIVE",
-      address: "Delhi, India",
-      joinedDate: "2026-04-20",
-    },
-    {
-      id: 4,
-      name: "Ankit Verma",
-      email: "ankit@gmail.com",
-      phone: "9876543213",
-      role: "STAFF",
-      status: "INACTIVE",
-      address: "Mumbai, Maharashtra",
-      joinedDate: "2026-05-12",
-    },
-  ]);
+import axiosInstance from "../api/axiosInstance";
+import { useAuth } from "../context/AuthContext";
 
-  const [showModal, setShowModal] = useState(false);
-  const [editingId, setEditingId] = useState(null);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [activeFilter, setActiveFilter] = useState("ALL");
+function getListData(data) {
+  if (Array.isArray(data)) {
+    return data;
+  }
+
+  if (Array.isArray(data?.results)) {
+    return data.results;
+  }
+
+  throw new Error("Unexpected staff API response.");
+}
+
+function getApiErrorMessage(error, fallback) {
+  const data = error.response?.data;
+
+  if (!data) {
+    return fallback;
+  }
+
+  if (typeof data === "string") {
+    return data;
+  }
+
+  if (data.detail) {
+    return data.detail;
+  }
+
+  if (typeof data === "object") {
+    return Object.entries(data)
+      .map(([field, messages]) => {
+        const message = Array.isArray(messages)
+          ? messages.join(" ")
+          : messages;
+
+        return `${field}: ${message}`;
+      })
+      .join(" ");
+  }
+
+  return fallback;
+}
+
+function formatDate(value) {
+  if (!value) return "—";
+  return new Date(value).toLocaleDateString("en-IN");
+}
+
+const emptyAddForm = {
+  username: "",
+  email: "",
+  password: "",
+};
+
+function Staff() {
+  const { isOwner, user: currentUser } = useAuth();
+
+  const [staff, setStaff] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [updatingId, setUpdatingId] = useState(null);
+  const [pageError, setPageError] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
+
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [editingPerson, setEditingPerson] = useState(null);
+  const [editEmail, setEditEmail] = useState("");
+  const [addForm, setAddForm] = useState(emptyAddForm);
   const [formError, setFormError] = useState("");
 
-  const emptyForm = {
-    name: "",
-    email: "",
-    phone: "",
-    role: "STAFF",
-    address: "",
-  };
+  const [searchTerm, setSearchTerm] = useState("");
+  const [activeFilter, setActiveFilter] = useState("ALL");
 
-  const [formData, setFormData] = useState(emptyForm);
+  const fetchStaff = useCallback(async (showLoader = true) => {
+    try {
+      if (showLoader) {
+        setLoading(true);
+      }
+      setPageError("");
+
+      const response = await axiosInstance.get("auth/staff/");
+      setStaff(getListData(response.data));
+    } catch (error) {
+      console.error("Fetch Staff Error:", error);
+      setPageError(getApiErrorMessage(error, "Unable to load staff accounts."));
+    } finally {
+      if (showLoader) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isOwner) {
+      return undefined;
+    }
+
+    let active = true;
+
+    axiosInstance
+      .get("auth/staff/")
+      .then((response) => {
+        if (!active) return;
+        setStaff(getListData(response.data));
+        setPageError("");
+      })
+      .catch((error) => {
+        if (!active) return;
+        console.error("Fetch Staff Error:", error);
+        setPageError(
+          getApiErrorMessage(error, "Unable to load staff accounts.")
+        );
+      })
+      .finally(() => {
+        if (!active) return;
+        setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isOwner]);
+
+  if (!isOwner) {
+    return (
+      <div className="animate-entry glass rounded-2xl p-10 text-center space-y-4">
+        <ShieldAlert size={36} className="mx-auto text-red-400" />
+        <h2 className="text-2xl font-serif italic text-white">
+          Owner Access Required
+        </h2>
+        <p className="text-sm text-gray-400 max-w-md mx-auto">
+          Staff account management is restricted to store owners. Contact your
+          owner account if you need changes to staff access.
+        </p>
+      </div>
+    );
+  }
 
   // Statistics
   const totalStaff = staff.length;
-
-  const activeStaff = staff.filter(
-    (person) => person.status === "ACTIVE"
-  ).length;
-
-  const inactiveStaff = staff.filter(
-    (person) => person.status === "INACTIVE"
-  ).length;
-
-  const ownerCount = staff.filter(
-    (person) => person.role === "OWNER"
-  ).length;
+  const activeStaff = staff.filter((person) => person.is_active).length;
+  const inactiveStaff = staff.filter((person) => !person.is_active).length;
+  const ownerCount = staff.filter((person) => person.role === "OWNER").length;
 
   // Search and filter
   const filteredStaff = staff.filter((person) => {
     const search = searchTerm.toLowerCase();
 
     const matchesSearch =
-      person.name.toLowerCase().includes(search) ||
-      person.email.toLowerCase().includes(search) ||
-      person.phone.includes(search);
+      person.username.toLowerCase().includes(search) ||
+      (person.email || "").toLowerCase().includes(search) ||
+      person.role.toLowerCase().includes(search);
 
     const matchesFilter =
       activeFilter === "ALL" ||
-      person.status === activeFilter;
+      (activeFilter === "ACTIVE" && person.is_active) ||
+      (activeFilter === "INACTIVE" && !person.is_active);
 
     return matchesSearch && matchesFilter;
   });
 
-  // Form input handler
-  const handleInputChange = (e) => {
-    const { name, value } = e.target;
-
-    setFormData((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
-
-    setFormError("");
-  };
-
-  // Reset form
-  const resetForm = () => {
-    setFormData(emptyForm);
-    setEditingId(null);
-    setFormError("");
-  };
-
-  // Open add modal
   const handleOpenAddModal = () => {
-    resetForm();
-    setShowModal(true);
-  };
-
-  // Open edit modal
-  const handleEdit = (person) => {
-    setEditingId(person.id);
-
-    setFormData({
-      name: person.name,
-      email: person.email,
-      phone: person.phone,
-      role: person.role,
-      address: person.address,
-    });
-
+    setAddForm(emptyAddForm);
     setFormError("");
-    setShowModal(true);
+    setSuccessMessage("");
+    setShowAddModal(true);
   };
 
-  // Save staff member
-  const handleSaveStaff = (e) => {
+  const handleCloseAddModal = () => {
+    if (saving) return;
+    setShowAddModal(false);
+    setAddForm(emptyAddForm);
+    setFormError("");
+  };
+
+  const handleCreateStaff = async (e) => {
     e.preventDefault();
 
-    const name = formData.name.trim();
-    const email = formData.email.trim().toLowerCase();
-    const phone = formData.phone.trim();
-    const address = formData.address.trim();
+    const payload = {
+      username: addForm.username.trim(),
+      email: addForm.email.trim().toLowerCase(),
+      password: addForm.password,
+    };
 
-    if (!name || !email || !phone || !address) {
-      setFormError("Please fill in all fields.");
+    if (!payload.username || !payload.email || !payload.password) {
+      setFormError("Please enter username, email, and password.");
       return;
     }
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email)) {
       setFormError("Please enter a valid email address.");
       return;
     }
 
-    if (!/^[0-9]{10}$/.test(phone)) {
-      setFormError("Phone number must contain 10 digits.");
-      return;
-    }
+    try {
+      setSaving(true);
+      setFormError("");
+      setSuccessMessage("");
 
-    const duplicateEmail = staff.some(
-      (person) =>
-        person.email.toLowerCase() === email &&
-        person.id !== editingId
-    );
+      await axiosInstance.post("auth/register/", payload);
+      await fetchStaff(false);
 
-    if (duplicateEmail) {
-      setFormError("This email is already registered.");
-      return;
-    }
-
-    const duplicatePhone = staff.some(
-      (person) =>
-        person.phone === phone &&
-        person.id !== editingId
-    );
-
-    if (duplicatePhone) {
-      setFormError("This phone number is already registered.");
-      return;
-    }
-
-    if (editingId) {
-      setStaff((prev) =>
-        prev.map((person) =>
-          person.id === editingId
-            ? {
-                ...person,
-                name,
-                email,
-                phone,
-                role: formData.role,
-                address,
-              }
-            : person
-        )
+      setSuccessMessage(`Staff account "${payload.username}" created.`);
+      setAddForm(emptyAddForm);
+      setShowAddModal(false);
+    } catch (error) {
+      console.error("Register Staff Error:", error);
+      setFormError(
+        getApiErrorMessage(error, "Unable to create staff account.")
       );
-    } else {
-      const newPerson = {
-        id: Date.now(),
-        name,
-        email,
-        phone,
-        role: formData.role,
-        address,
-        status: "ACTIVE",
-        joinedDate: new Date().toISOString().split("T")[0],
-      };
-
-      setStaff((prev) => [newPerson, ...prev]);
+    } finally {
+      setSaving(false);
     }
-
-    resetForm();
-    setShowModal(false);
   };
 
-  // Activate or deactivate staff
-  const toggleStatus = (id) => {
-    setStaff((prev) =>
-      prev.map((person) =>
-        person.id === id
-          ? {
-              ...person,
-              status:
-                person.status === "ACTIVE"
-                  ? "INACTIVE"
-                  : "ACTIVE",
-            }
-          : person
-      )
-    );
+  const handleOpenEditModal = (person) => {
+    setEditingPerson(person);
+    setEditEmail(person.email || "");
+    setFormError("");
+    setSuccessMessage("");
   };
 
-  // Delete staff
-  const handleDelete = (person) => {
-    if (person.role === "OWNER") {
-      alert("The owner account cannot be deleted here.");
+  const handleCloseEditModal = () => {
+    if (saving) return;
+    setEditingPerson(null);
+    setEditEmail("");
+    setFormError("");
+  };
+
+  const handleSaveEmail = async (e) => {
+    e.preventDefault();
+    if (!editingPerson) return;
+
+    const cleanedEmail = editEmail.trim().toLowerCase();
+    if (cleanedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanedEmail)) {
+      setFormError("Please enter a valid email address.");
       return;
     }
 
+    try {
+      setSaving(true);
+      setFormError("");
+      setSuccessMessage("");
+
+      await axiosInstance.patch(`auth/staff/${editingPerson.id}/`, {
+        email: cleanedEmail,
+      });
+      await fetchStaff(false);
+
+      setSuccessMessage(`Updated email for "${editingPerson.username}".`);
+      setEditingPerson(null);
+      setEditEmail("");
+    } catch (error) {
+      console.error("Update Staff Error:", error);
+      setFormError(
+        getApiErrorMessage(error, "Unable to update staff account.")
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleStatus = async (person) => {
+    const actionLabel = person.is_active ? "deactivate" : "activate";
     const confirmed = window.confirm(
-      `Are you sure you want to delete ${person.name}?`
+      `Are you sure you want to ${actionLabel} "${person.username}"?`
     );
 
-    if (confirmed) {
-      setStaff((prev) =>
-        prev.filter((item) => item.id !== person.id)
+    if (!confirmed) return;
+
+    try {
+      setUpdatingId(person.id);
+      setPageError("");
+      setSuccessMessage("");
+
+      await axiosInstance.patch(`auth/staff/${person.id}/`, {
+        is_active: !person.is_active,
+      });
+      await fetchStaff(false);
+
+      setSuccessMessage(
+        `"${person.username}" is now ${!person.is_active ? "active" : "inactive"}.`
       );
+    } catch (error) {
+      console.error("Toggle Staff Status Error:", error);
+      setPageError(
+        getApiErrorMessage(error, `Unable to ${actionLabel} staff account.`)
+      );
+    } finally {
+      setUpdatingId(null);
     }
   };
 
@@ -277,11 +322,12 @@ function Staff() {
           </h1>
 
           <p className="text-sm text-gray-500 mt-2">
-            Manage your pharmacy team and their access roles.
+            Register staff accounts and manage their active status.
           </p>
         </div>
 
         <button
+          type="button"
           onClick={handleOpenAddModal}
           className="silver-btn flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-medium"
         >
@@ -290,32 +336,45 @@ function Staff() {
         </button>
       </div>
 
+      {/* Feedback */}
+      {pageError && (
+        <div className="border border-red-500/20 bg-red-500/5 rounded-xl p-4">
+          <p className="text-sm text-red-400">{pageError}</p>
+        </div>
+      )}
+
+      {successMessage && (
+        <div className="border border-emerald-500/20 bg-emerald-500/5 rounded-xl p-4">
+          <p className="text-sm text-emerald-400">{successMessage}</p>
+        </div>
+      )}
+
       {/* Statistics */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
 
         <StatCard
-          title="Total Staff"
-          value={totalStaff}
+          title="Total Accounts"
+          value={loading ? "..." : totalStaff}
           icon={<Users size={19} />}
         />
 
         <StatCard
-          title="Active Staff"
-          value={activeStaff}
+          title="Active Accounts"
+          value={loading ? "..." : activeStaff}
           icon={<UserCheck size={19} />}
           color="text-green-400"
         />
 
         <StatCard
-          title="Inactive Staff"
-          value={inactiveStaff}
+          title="Inactive Accounts"
+          value={loading ? "..." : inactiveStaff}
           icon={<UserX size={19} />}
           color="text-red-400"
         />
 
         <StatCard
           title="Owners"
-          value={ownerCount}
+          value={loading ? "..." : ownerCount}
           icon={<ShieldCheck size={19} />}
           color="text-blue-400"
         />
@@ -334,7 +393,7 @@ function Staff() {
             </h2>
 
             <p className="text-xs text-gray-500 mt-1">
-              View and manage pharmacy employees.
+              Live accounts from Django authentication. New registrations are always created with the STAFF role.
             </p>
           </div>
 
@@ -350,7 +409,7 @@ function Staff() {
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search staff..."
+                placeholder="Search username or email..."
                 className="w-full sm:w-64 bg-white/5 border border-white/10 rounded-lg py-2.5 pl-10 pr-4 text-sm text-white outline-none focus:border-white/30"
               />
             </div>
@@ -358,9 +417,9 @@ function Staff() {
             <select
               value={activeFilter}
               onChange={(e) => setActiveFilter(e.target.value)}
-              className="bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-gray-300 outline-none"
+              className="bg-[#111111] border border-white/10 rounded-lg px-4 py-2.5 text-sm text-gray-300 outline-none"
             >
-              <option value="ALL">All Staff</option>
+              <option value="ALL">All Accounts</option>
               <option value="ACTIVE">Active</option>
               <option value="INACTIVE">Inactive</option>
             </select>
@@ -375,8 +434,8 @@ function Staff() {
 
             <thead>
               <tr className="border-b border-white/10 text-xs uppercase tracking-wider text-gray-500">
-                <th className="px-6 py-4 font-medium">Employee</th>
-                <th className="px-6 py-4 font-medium">Contact</th>
+                <th className="px-6 py-4 font-medium">Username</th>
+                <th className="px-6 py-4 font-medium">Email</th>
                 <th className="px-6 py-4 font-medium">Role</th>
                 <th className="px-6 py-4 font-medium">Joined Date</th>
                 <th className="px-6 py-4 font-medium">Status</th>
@@ -386,125 +445,124 @@ function Staff() {
 
             <tbody className="divide-y divide-white/5">
 
-              {filteredStaff.length > 0 ? (
-                filteredStaff.map((person) => (
-                  <tr
-                    key={person.id}
-                    className="hover:bg-white/5 transition-colors"
-                  >
+              {loading ? (
+                <tr>
+                  <td colSpan="6" className="px-6 py-16 text-center text-gray-400">
+                    Loading staff accounts...
+                  </td>
+                </tr>
+              ) : filteredStaff.length > 0 ? (
+                filteredStaff.map((person) => {
+                  const isSelf = currentUser?.id === person.id;
+                  const canToggleStatus =
+                    person.role !== "OWNER" && !isSelf;
 
-                    {/* Employee */}
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-3">
+                  return (
+                    <tr
+                      key={person.id}
+                      className="hover:bg-white/5 transition-colors"
+                    >
 
-                        <div className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-sm font-medium text-white">
-                          {person.name.charAt(0).toUpperCase()}
+                      {/* Username */}
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-sm font-medium text-white">
+                            {person.username.charAt(0).toUpperCase()}
+                          </div>
+
+                          <div>
+                            <p className="text-sm font-medium text-white">
+                              {person.username}
+                              {isSelf && (
+                                <span className="ml-2 text-[10px] font-mono text-gray-500">
+                                  (YOU)
+                                </span>
+                              )}
+                            </p>
+                          </div>
                         </div>
+                      </td>
 
-                        <div>
-                          <p className="text-sm font-medium text-white">
-                            {person.name}
-                          </p>
-
-                          <p className="text-xs text-gray-500">
-                            {person.address}
-                          </p>
-                        </div>
-
-                      </div>
-                    </td>
-
-                    {/* Contact */}
-                    <td className="px-6 py-4">
-                      <div className="space-y-1">
+                      {/* Email */}
+                      <td className="px-6 py-4">
                         <p className="text-xs text-gray-300 flex items-center gap-2">
                           <Mail size={13} className="text-gray-500" />
-                          {person.email}
+                          {person.email || "Not provided"}
                         </p>
+                      </td>
 
-                        <p className="text-xs text-gray-500 flex items-center gap-2">
-                          <Phone size={13} />
-                          {person.phone}
-                        </p>
-                      </div>
-                    </td>
-
-                    {/* Role */}
-                    <td className="px-6 py-4">
-                      <span
-                        className={`inline-flex px-3 py-1 rounded-full border text-xs ${
-                          person.role === "OWNER"
-                            ? "bg-blue-500/10 text-blue-400 border-blue-500/20"
-                            : "bg-white/5 text-gray-400 border-white/10"
-                        }`}
-                      >
-                        {person.role}
-                      </span>
-                    </td>
-
-                    {/* Joined Date */}
-                    <td className="px-6 py-4">
-                      <span className="text-xs font-mono text-gray-400">
-                        {person.joinedDate}
-                      </span>
-                    </td>
-
-                    {/* Status */}
-                    <td className="px-6 py-4">
-                      <span
-                        className={`inline-flex px-3 py-1 rounded-full border text-xs ${
-                          person.status === "ACTIVE"
-                            ? "bg-green-500/10 text-green-400 border-green-500/20"
-                            : "bg-red-500/10 text-red-400 border-red-500/20"
-                        }`}
-                      >
-                        {person.status}
-                      </span>
-                    </td>
-
-                    {/* Actions */}
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-2">
-
-                        <button
-                          onClick={() => handleEdit(person)}
-                          title="Edit staff"
-                          className="p-2 rounded-lg bg-white/5 text-gray-400 hover:bg-white/10 hover:text-white"
+                      {/* Role */}
+                      <td className="px-6 py-4">
+                        <span
+                          className={`inline-flex px-3 py-1 rounded-full border text-xs ${
+                            person.role === "OWNER"
+                              ? "bg-blue-500/10 text-blue-400 border-blue-500/20"
+                              : "bg-white/5 text-gray-400 border-white/10"
+                          }`}
                         >
-                          <Pencil size={15} />
-                        </button>
+                          {person.role}
+                        </span>
+                      </td>
 
-                        <button
-                          onClick={() => toggleStatus(person.id)}
-                          title={
-                            person.status === "ACTIVE"
-                              ? "Deactivate"
-                              : "Activate"
-                          }
-                          disabled={person.role === "OWNER"}
-                          className="p-2 rounded-lg bg-white/5 text-gray-400 hover:bg-white/10 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed"
+                      {/* Joined Date */}
+                      <td className="px-6 py-4">
+                        <span className="text-xs font-mono text-gray-400">
+                          {formatDate(person.date_joined)}
+                        </span>
+                      </td>
+
+                      {/* Status */}
+                      <td className="px-6 py-4">
+                        <span
+                          className={`inline-flex px-3 py-1 rounded-full border text-xs ${
+                            person.is_active
+                              ? "bg-green-500/10 text-green-400 border-green-500/20"
+                              : "bg-red-500/10 text-red-400 border-red-500/20"
+                          }`}
                         >
-                          {person.status === "ACTIVE" ? (
-                            <UserX size={15} />
-                          ) : (
-                            <UserCheck size={15} />
-                          )}
-                        </button>
+                          {person.is_active ? "ACTIVE" : "INACTIVE"}
+                        </span>
+                      </td>
 
-                        <button
-                          onClick={() => handleDelete(person)}
-                          title="Delete staff"
-                          disabled={person.role === "OWNER"}
-                          className="p-2 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 disabled:opacity-30 disabled:cursor-not-allowed"
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                      {/* Actions */}
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-2">
 
-                      </div>
-                    </td>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditModal(person)}
+                            title="Edit email"
+                            className="p-2 rounded-lg bg-white/5 text-gray-400 hover:bg-white/10 hover:text-white"
+                          >
+                            <Pencil size={15} />
+                          </button>
 
-                  </tr>
-                ))
+                          <button
+                            type="button"
+                            onClick={() => toggleStatus(person)}
+                            title={
+                              canToggleStatus
+                                ? person.is_active
+                                  ? "Deactivate account"
+                                  : "Activate account"
+                                : "Owner accounts cannot be deactivated here"
+                            }
+                            disabled={!canToggleStatus || updatingId === person.id}
+                            className="p-2 rounded-lg bg-white/5 text-gray-400 hover:bg-white/10 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed"
+                          >
+                            {person.is_active ? (
+                              <UserX size={15} />
+                            ) : (
+                              <UserCheck size={15} />
+                            )}
+                          </button>
+
+                        </div>
+                      </td>
+
+                    </tr>
+                  );
+                })
               ) : (
                 <tr>
                   <td colSpan="6" className="px-6 py-16 text-center">
@@ -514,11 +572,9 @@ function Staff() {
                     />
 
                     <p className="text-sm text-gray-400">
-                      No staff members found.
-                    </p>
-
-                    <p className="text-xs text-gray-600 mt-1">
-                      Try changing your search or filter.
+                      {pageError
+                        ? "Staff accounts could not be loaded."
+                        : "No staff accounts found."}
                     </p>
                   </td>
                 </tr>
@@ -531,14 +587,14 @@ function Staff() {
 
         <div className="px-6 py-4 border-t border-white/10">
           <p className="text-xs text-gray-500">
-            Showing {filteredStaff.length} of {totalStaff} staff members
+            Showing {filteredStaff.length} of {totalStaff} accounts
           </p>
         </div>
 
       </div>
 
-      {/* Add / Edit Staff Modal */}
-      {showModal && (
+      {/* Add Staff Modal */}
+      {showAddModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
 
           <div className="w-full max-w-lg glass rounded-2xl p-6">
@@ -546,78 +602,67 @@ function Staff() {
             <div className="flex items-center justify-between mb-6">
               <div>
                 <h2 className="text-xl font-serif italic text-white">
-                  {editingId ? "Edit Staff Member" : "Add Staff Member"}
+                  Add Staff Member
                 </h2>
 
                 <p className="text-xs text-gray-500 mt-1">
-                  Enter employee information below.
+                  Creates a new Django user with the STAFF role.
                 </p>
               </div>
 
               <button
-                onClick={() => {
-                  resetForm();
-                  setShowModal(false);
-                }}
-                className="p-2 rounded-lg hover:bg-white/10 text-gray-400"
+                type="button"
+                onClick={handleCloseAddModal}
+                disabled={saving}
+                aria-label="Close modal"
+                className="p-2 rounded-lg hover:bg-white/10 text-gray-400 disabled:opacity-40"
               >
                 <X size={19} />
               </button>
             </div>
 
-            <form onSubmit={handleSaveStaff} className="space-y-4">
+            <form onSubmit={handleCreateStaff} className="space-y-4">
 
               <FormInput
-                label="Full Name"
-                name="name"
-                value={formData.name}
-                onChange={handleInputChange}
-                placeholder="Enter full name"
+                label="Username"
+                name="username"
+                value={addForm.username}
+                onChange={(e) => {
+                  setAddForm((prev) => ({ ...prev, username: e.target.value }));
+                  setFormError("");
+                }}
+                placeholder="Enter username"
+                required
               />
 
               <FormInput
                 label="Email Address"
                 name="email"
                 type="email"
-                value={formData.email}
-                onChange={handleInputChange}
-                placeholder="employee@example.com"
+                value={addForm.email}
+                onChange={(e) => {
+                  setAddForm((prev) => ({ ...prev, email: e.target.value }));
+                  setFormError("");
+                }}
+                placeholder="staff@example.com"
+                required
               />
 
               <FormInput
-                label="Phone Number"
-                name="phone"
-                value={formData.phone}
-                onChange={handleInputChange}
-                placeholder="10 digit phone number"
+                label="Password"
+                name="password"
+                type="password"
+                value={addForm.password}
+                onChange={(e) => {
+                  setAddForm((prev) => ({ ...prev, password: e.target.value }));
+                  setFormError("");
+                }}
+                placeholder="At least 8 characters"
+                required
               />
-
-              <FormInput
-                label="Address"
-                name="address"
-                value={formData.address}
-                onChange={handleInputChange}
-                placeholder="City, State"
-              />
-
-              <div>
-                <label className="block text-xs text-gray-400 mb-2">
-                  Staff Role
-                </label>
-
-                <select
-                  name="role"
-                  value={formData.role}
-                  onChange={handleInputChange}
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-gray-300 outline-none focus:border-white/30"
-                >
-                  <option value="STAFF">Staff</option>
-                  <option value="OWNER">Owner</option>
-                </select>
-              </div>
 
               {formError && (
-                <p className="text-sm text-red-400">
+                <p className="text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-xl p-3">
                   {formError}
                 </p>
               )}
@@ -626,20 +671,94 @@ function Staff() {
 
                 <button
                   type="button"
-                  onClick={() => {
-                    resetForm();
-                    setShowModal(false);
-                  }}
-                  className="flex-1 px-4 py-3 rounded-xl border border-white/10 text-sm text-gray-400 hover:bg-white/5"
+                  onClick={handleCloseAddModal}
+                  disabled={saving}
+                  className="flex-1 px-4 py-3 rounded-xl border border-white/10 text-sm text-gray-400 hover:bg-white/5 disabled:opacity-40"
                 >
                   Cancel
                 </button>
 
                 <button
                   type="submit"
-                  className="flex-1 silver-btn px-4 py-3 rounded-xl text-sm font-medium"
+                  disabled={saving}
+                  className="flex-1 silver-btn px-4 py-3 rounded-xl text-sm font-medium disabled:opacity-50"
                 >
-                  {editingId ? "Save Changes" : "Add Staff"}
+                  {saving ? "Creating..." : "Create Staff"}
+                </button>
+
+              </div>
+
+            </form>
+
+          </div>
+        </div>
+      )}
+
+      {/* Edit Staff Email Modal */}
+      {editingPerson && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+
+          <div className="w-full max-w-lg glass rounded-2xl p-6">
+
+            <div className="flex items-center justify-between mb-6">
+              <div>
+                <h2 className="text-xl font-serif italic text-white">
+                  Edit Staff Email
+                </h2>
+
+                <p className="text-xs text-gray-500 mt-1">
+                  Updating account: {editingPerson.username} ({editingPerson.role})
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleCloseEditModal}
+                disabled={saving}
+                aria-label="Close modal"
+                className="p-2 rounded-lg hover:bg-white/10 text-gray-400 disabled:opacity-40"
+              >
+                <X size={19} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEmail} className="space-y-4">
+
+              <FormInput
+                label="Email Address"
+                name="email"
+                type="email"
+                value={editEmail}
+                onChange={(e) => {
+                  setEditEmail(e.target.value);
+                  setFormError("");
+                }}
+                placeholder="staff@example.com"
+              />
+
+              {formError && (
+                <p className="text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-xl p-3">
+                  {formError}
+                </p>
+              )}
+
+              <div className="flex gap-3 pt-3">
+
+                <button
+                  type="button"
+                  onClick={handleCloseEditModal}
+                  disabled={saving}
+                  className="flex-1 px-4 py-3 rounded-xl border border-white/10 text-sm text-gray-400 hover:bg-white/5 disabled:opacity-40"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="flex-1 silver-btn px-4 py-3 rounded-xl text-sm font-medium disabled:opacity-50"
+                >
+                  {saving ? "Saving..." : "Save Email"}
                 </button>
 
               </div>
@@ -678,6 +797,7 @@ function FormInput({
   onChange,
   placeholder,
   type = "text",
+  required = false,
 }) {
   return (
     <div>
@@ -691,6 +811,7 @@ function FormInput({
         value={value}
         onChange={onChange}
         placeholder={placeholder}
+        required={required}
         className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-white/30"
       />
     </div>
